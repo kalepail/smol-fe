@@ -28,7 +28,7 @@ function fakeSmolJwt(sub: string, extra: Record<string, unknown> = {}) {
 }
 
 async function signInAs(context: BrowserContext, tag: string) {
-  await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(`CMIXOWNER${tag.toUpperCase()}`), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(`CMIXOWNER${tag.toUpperCase()}`), url: 'http://127.0.0.1:4328' }]);
   return (slug: string) => `mx-${tag}-${slug}`;
 }
 
@@ -460,7 +460,7 @@ test.describe('Mixtape owner renders (1440×900)', () => {
 
 test.describe('Owner editing and concurrent changes', () => {
   test('saving an owned, on-chain-but-unindexed song refreshes collector ownership without reload', async ({ page, context }) => {
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(CHAIN_OWNER), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(CHAIN_OWNER), url: 'http://127.0.0.1:4328' }]);
     const OWNED = 10_000_000n * 10_000_000n;
     let delayMs = 0;
     const stats = await installStellarMock(page, () => ({
@@ -1130,7 +1130,7 @@ test.describe('Shared drafts, stale merges, and access recovery', () => {
 
   test('an expired or revoked session never gets hydrated owner controls (SSR expiry + failed /mine)', async ({ page, context }) => {
     // 1. Client-detectable expired JWT is rejected & cleared at SSR before hydration.
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt('CMIXOWNERI3', { exp: 1 }), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt('CMIXOWNERI3', { exp: 1 }), url: 'http://127.0.0.1:4328' }]);
     await page.goto('/mixtapes/mx-i3-creasy-v1');
     await expect(page.getByRole('heading', { name: 'Creasy Drops', level: 1 })).toBeVisible();
     await page.waitForTimeout(300);
@@ -1143,7 +1143,7 @@ test.describe('Shared drafts, stale merges, and access recovery', () => {
     await page.route(`${api}/mixtapes/mine`, (route) =>
       route.fulfill({ status: 401, contentType: 'text/plain', headers: cors, body: 'Unauthorized' }),
     );
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt('CMIXOWNERI3'), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt('CMIXOWNERI3'), url: 'http://127.0.0.1:4328' }]);
     const mine = page.waitForResponse((res) => res.url() === `${api}/mixtapes/mine`);
     await page.goto('/mixtapes/mx-i3-creasy-v1');
     await expect(page.getByRole('heading', { name: 'Creasy Drops', level: 1 })).toBeVisible();

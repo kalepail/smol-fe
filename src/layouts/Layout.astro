@@ -86,7 +86,7 @@ if (session.shouldDeleteCookie) {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-smol-cid={_cid ?? ''} data-smol-kid={_kid ?? ''}>
 	<head>
 		<meta charset="utf-8" />
 		<meta name="robots" content={robots} />
@@ -137,7 +137,7 @@ if (session.shouldDeleteCookie) {
 		{oembed_url && <link rel="alternate" type="application/json+oembed" href={oembed_url} title={ogTitle} />}
 	</head>
 	<body class="bg-canvas text-ink-1 antialiased">
-		<TopBar {_kid} {_cid} client:only="svelte" transition:persist="header" />
+		<TopBar client:only="svelte" transition:persist="header" />
 		<main id="main">
 			<slot />
 		</main>

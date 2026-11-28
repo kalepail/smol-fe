@@ -154,7 +154,7 @@ test('cross-tab switch (identity changes without login): A\'s result is discarde
   h.holds.set('key-A', holdA.promise);
   const restoreA = h.session.getConnected();
   await new Promise((r) => setImmediate(r));
-  Object.assign(h.identity, B); // syncUserAuthFromCookie: no epoch bump
+  Object.assign(h.identity, B); // Simulate an identity change without a wallet epoch bump.
   holdA.open();
   const mod = await restoreA;
   assert.equal(mod.account.wallet?.options.contractId, B.contractId);

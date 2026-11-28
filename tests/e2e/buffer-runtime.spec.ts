@@ -27,7 +27,7 @@ function collectErrors(page: Page): string[] {
 
 test('no "Buffer is not defined" across the lazy chain + wallet modules', async ({ page, context }) => {
   const errors = collectErrors(page);
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(COLLECTOR), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(COLLECTOR), url: 'http://127.0.0.1:4328' }]);
   await installStellarMock(page, () => ({
     minted: [crosswiredSong.Id],
     balances: {},

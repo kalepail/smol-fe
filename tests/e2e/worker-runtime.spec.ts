@@ -16,7 +16,17 @@ async function browserApiCalls(page: Page): Promise<string[]> {
   await page.route('https://api.smol.xyz/**', async (route) => {
     const url = new URL(route.request().url());
     calls.push(url.pathname);
-    await route.fulfill({ response: await route.fetch({ url: `${FIXTURE_API}${url.pathname}${url.search}` }) });
+    const fixtureUrl = `${FIXTURE_API}${url.pathname}${url.search}`;
+    // Local Worker cookies belong to 127.0.0.1 while the browser API URL is smol.xyz.
+    if (url.pathname === '/session') {
+      const token = (await page.context().cookies(fixtureUrl)).find((cookie) => cookie.name === 'smol_token');
+      await route.fulfill({ response: await route.fetch({
+        url: fixtureUrl,
+        headers: { ...route.request().headers(), cookie: token ? `smol_token=${token.value}` : '' },
+      }) });
+      return;
+    }
+    await route.fulfill({ response: await route.fetch({ url: fixtureUrl }) });
   });
   return calls;
 }

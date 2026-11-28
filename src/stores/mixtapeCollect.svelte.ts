@@ -61,11 +61,10 @@ import { RelayError } from '../utils/relayDispatch';
 import { BUY_COST_KALE, BUY_COST_STROOPS, MINT_COST_KALE, MINT_COST_STROOPS } from '../utils/mixtapePricing';
 import { logger } from '../utils/logger';
 import { e2eSeams } from '../utils/collectSeams';
-import { captureSessionTicket, syncUserAuthFromCookie, userState, type SessionTicket } from './user.svelte';
+import { captureSessionTicket, userState, type SessionTicket } from './user.svelte';
 import {
   beginKaleBalanceRead,
   claimKaleBalanceLoad,
-  resetBalance,
   setKaleBalanceError,
   setKnownKaleBalance,
 } from './balance.svelte';
@@ -93,8 +92,7 @@ type SnapshotResult = {
 async function readServerSnapshot(mixtapeId: string, holder: string, signal?: AbortSignal): Promise<SnapshotResult | null> {
   if (import.meta.env.PUBLIC_CHAIN_SNAPSHOT !== '1' && !e2eSeams()?.serverSnapshot) return null;
   // The POST is credentialed: the server answers for whichever wallet the
-  // cookie names. Reconcile first so another tab's switch never sends this
-  // holder's request under the next wallet's cookie.
+  // cookie names. Verify the active wallet before sending the request.
   if (!holderStillSignedIn(holder)) throw new SnapshotAbortedError();
   try {
     const response = await fetch(`${import.meta.env.PUBLIC_API_URL}/chain/snapshot`, {
@@ -134,12 +132,9 @@ class SnapshotAbortedError extends Error {
 }
 
 /**
- * Reconcile against the live session cookie (as the shell does on focus) and
- * confirm `holder` is still the signed-in wallet. Called after every lazy
- * chain-module import, immediately before the wallet's ledger keys are sent.
+ * Confirm `holder` is still the signed-in wallet before its ledger keys are sent.
  */
 function holderStillSignedIn(holder: string): boolean {
-  if (syncUserAuthFromCookie()) resetBalance();
   return userState.contractId === holder;
 }
 

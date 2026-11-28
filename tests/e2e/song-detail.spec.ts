@@ -53,7 +53,7 @@ for (const vp of VIEWPORTS) {
       page,
       context,
     }) => {
-      await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+      await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
       await page.goto('/smol-2take');
 
       await expect(page.getByRole('heading', { name: 'Neon Arcade Runner' })).toBeVisible();
@@ -183,6 +183,7 @@ for (const vp of VIEWPORTS) {
         await context.addCookies([
           {
             name: 'smol_token',
+            httpOnly: true,
             value: fakeSmolJwt('COTHERUSER000000000000000000000000000000000000000000000099'),
             url: 'http://127.0.0.1:4328',
           },
@@ -209,7 +210,7 @@ for (const vp of VIEWPORTS) {
         request,
       }) => {
         await request.get(`${api}/__reset`);
-        await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+        await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
 
         // 1. Private published song: banner above grid + D5 "Publish to mint" (not Mint!) + no Show-all button when 4 lines fit
         await page.goto('/smol-private');
@@ -324,7 +325,7 @@ test.describe('Fable Report 36 & 37 edge-case regressions', () => {
     page,
     context,
   }) => {
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
 
     let polls = 0;
     await page.route((url) => url.href.startsWith(`${api}/smol-generating-partial`) && url.pathname === '/smol-generating-partial', async (route) => {
@@ -407,7 +408,7 @@ test.describe('Fable Report 36 & 37 edge-case regressions', () => {
         contentType: 'audio/mpeg',
       });
     });
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
     await page.goto('/smol-2take');
 
     // Play Take 2 (non-main take)
@@ -447,7 +448,7 @@ test.describe('Fable Report 36 & 37 edge-case regressions', () => {
     await page.route('**/song/*.mp3', async (route) => {
       await route.fulfill({ headers: { 'accept-ranges': 'bytes' }, body: longMp3, contentType: 'audio/mpeg' });
     });
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
 
     // A1: Minted public song owned by user hides "Make private" in More sheet
     await page.goto('/smol-minted');
@@ -497,7 +498,7 @@ test.describe('Fable Report 36 & 37 edge-case regressions', () => {
     page,
     context,
   }) => {
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
 
     // Clean safety-unverified render capture (realistic copy)
     await page.route(`${api}/smol-unverified`, async (route) => {
@@ -666,7 +667,7 @@ test.describe('AE-3 song page robots', () => {
 
     // Hydrated visit to a rejected non-song path (e.g. `/quota`, which collides with an API
     // endpoint) stays on "Song not found" and makes zero client song-detail requests.
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
     const quotaFetches: string[] = [];
     await page.route(`${api}/quota`, async (route) => {
       quotaFetches.push(route.request().url());

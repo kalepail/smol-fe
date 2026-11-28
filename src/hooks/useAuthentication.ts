@@ -1,5 +1,5 @@
 import { navigate } from 'astro:transitions/client';
-import { setUserAuth, clearUserAuth, readLiveSessionCookie } from '../stores/user.svelte';
+import { setUserAuth, clearUserAuth } from '../stores/user.svelte';
 import { resetBalance } from '../stores/balance.svelte';
 import {
   createAccountSession,
@@ -10,7 +10,6 @@ import {
 } from '../services/api/auth';
 import { e2eAuthSeams } from '../utils/authSeams';
 import { getWebAuthnRpId } from '../utils/rpId';
-import { clearSessionCookies, setSessionCookie } from '../utils/sessionCookie';
 import { beginWalletAuthTransition, completeInteractiveWallet, signOutWallet } from '../utils/wallet';
 import { AuthGeneration, type LoginOutcome } from '../utils/authTransition';
 
@@ -25,6 +24,8 @@ const auth = new AuthGeneration();
 const LOGOUT_TIMEOUT_MS = 10_000;
 const fetchWithLogoutTimeout: typeof fetch = (input, init) =>
   fetch(input, { ...init, signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS) });
+const fetchSignup: typeof fetch = (input, init) =>
+  auth.trackRequest(String(input).endsWith('/logout') ? fetchWithLogoutTimeout(input, init) : fetch(input, init));
 
 /** Drop per-user client state (`smol:*` keys) so the next account starts clean. */
 function clearPrivateState() {
@@ -59,29 +60,17 @@ export function useAuthentication() {
       ? await passkeyKit.account.connectWallet({ rpId })
       : await seam!.connectWallet!({ rpId });
 
-    // A POST /logout this tab just sent deletes the cookie when it lands: let
-    // it land before this login's cookie is set.
-    await auth.logoutSettled();
+    await auth.requestsSettled();
     if (!auth.isCurrent(ticket)) return { committed: false };
 
-    const jwt = await submitLogin(import.meta.env.PUBLIC_API_URL, {
+    await auth.trackRequest(submitLogin(import.meta.env.PUBLIC_API_URL, {
       type: 'connect',
       keyId: keyIdBase64,
       contractId,
       response: rawResponse,
-    });
+    }));
+    if (!auth.isCurrent(ticket)) return { committed: false };
 
-    if (!auth.isCurrent(ticket)) {
-      // Overtaken mid-POST: its Set-Cookie replaced the session cookie, so put
-      // back the session this tab has since committed (none after a logout).
-      const newer = auth.committed;
-      if (newer === null) clearSessionCookies();
-      else if (newer) setSessionCookie(newer);
-      return { committed: false };
-    }
-
-    auth.commit(jwt);
-    setSessionCookie(jwt);
     setUserAuth(contractId, keyIdBase64);
     // Bind the singleton to THIS login's wallet (verified); if a stale restore
     // overwrote it meanwhile, the next getConnectedAccount() re-connects it.
@@ -91,7 +80,6 @@ export function useAuthentication() {
   }
 
   async function signUp(username: string): Promise<LoginOutcome> {
-    const initialCookieToken = readLiveSessionCookie().rawToken;
     const transitionObserver = observeAuthTransitions();
     try {
       const seam = e2eAuthSeams();
@@ -103,19 +91,17 @@ export function useAuthentication() {
         ? await seam.createWallet('smol.xyz', `SMOL — ${username}`, { rpId })
         : await passkeyKit!.account.createWallet('smol.xyz', `SMOL — ${username}`, { rpId });
 
-      const { committed } = await createAccountSession({
+      await auth.requestsSettled();
+      return await createAccountSession({
         apiUrl: import.meta.env.PUBLIC_API_URL,
         payload: { type: 'create', keyId: keyIdBase64, contractId, response: rawResponse, username },
         deployWallet: () => (seam?.send ? seam.send(signedTx) : passkeyKit!.send(signedTx)),
-        initialCookieToken,
-        readLiveCookieToken: () => readLiveSessionCookie().rawToken,
+        fetchImpl: fetchSignup,
         // A newer transition in this tab, or one from another tab / sibling
         // origin, owns the session: keep it.
         hasCompetingAuthEvent: () => !auth.isCurrent(ticket) || transitionObserver.hasCompetingTransition(),
-        commitSession: (jwt) => {
+        commitSession: () => {
           transitionObserver.close();
-          auth.commit(jwt);
-          setSessionCookie(jwt);
           setUserAuth(contractId, keyIdBase64);
           if (passkeyKit && !seam?.createWallet) {
             completeInteractiveWallet(passkeyKit, walletTicket, contractId, keyIdBase64);
@@ -123,8 +109,6 @@ export function useAuthentication() {
           notifyAuthTransition();
         },
       });
-
-      return { committed };
     } finally {
       transitionObserver.close();
     }
@@ -132,20 +116,22 @@ export function useAuthentication() {
 
   /**
    * Explicit logout: every in-flight login / signup becomes stale, local state
-   * and the client cookie clear synchronously, other tabs are notified, then
+   * clears synchronously, other tabs are notified, then
    * POST /logout clears the server cookie. The redirect home is skipped if a
    * newer login started meanwhile.
    */
   async function logout() {
-    const { ticket, done } = auth.signOut(() => submitLogout(import.meta.env.PUBLIC_API_URL, fetchWithLogoutTimeout));
+    const { ticket, done } = auth.signOut(async (logoutTicket) => {
+      await submitLogout(import.meta.env.PUBLIC_API_URL, fetchWithLogoutTimeout);
+      if (auth.isCurrent(logoutTicket)) notifyAuthTransition({ action: 'logout' });
+    });
     // Drop the singleton's signer FIRST: nothing resolving after this can sign
     // for the signed-out account.
     signOutWallet();
     clearUserAuth();
     resetBalance();
-    clearSessionCookies();
-    notifyAuthTransition();
     clearPrivateState();
+    notifyAuthTransition({ action: 'logout' });
 
     await done;
     if (auth.isCurrent(ticket)) await navigate('/');

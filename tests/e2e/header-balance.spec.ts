@@ -20,7 +20,7 @@ function fakeJwt(sub: string) {
 }
 
 async function signIn(context: BrowserContext, wallet = COLLECTOR) {
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(wallet), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(wallet), url: 'http://127.0.0.1:4328' }]);
 }
 
 const rpcCalls = (s: ChainStats) =>

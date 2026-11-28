@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { navigate } from 'astro:transitions/client';
-  import { syncUserAuthFromCookie, userState } from '../../stores/user.svelte';
+  import { clearUserAuth, getSessionGeneration, refreshSessionFromServer, syncUserAuthFromSsr, userState, verifyInitialSession } from '../../stores/user.svelte';
   import {
     mixtapeActive,
     mixtapeEditState,
@@ -20,18 +20,11 @@
     resetBalance,
   } from '../../stores/balance.svelte';
   import { formatCompactKaleBalance, formatKaleBalance } from '../../utils/kaleFormatting';
-  import { subscribeAuthTransitions } from '../../services/api/authEvents';
+  import { isLocalAuthEpoch, readAuthEpochCookie, subscribeAuthTransitions } from '../../services/api/authEvents';
   import { e2eSeams } from '../../utils/collectSeams';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Button from '../ui/Button.svelte';
-
-  interface Props {
-    _kid: string | null;
-    _cid: string | null;
-  }
-
-  let { _kid, _cid }: Props = $props();
 
   const currentPath = useCurrentPath();
   const path = $derived(currentPath.path);
@@ -85,10 +78,6 @@
     });
   }
 
-  function reconcileSession() {
-    if (syncUserAuthFromCookie()) resetBalance();
-  }
-
   function ensureHeaderBalance() {
     const wallet = userState.contractId;
     const pageOwner = pendingPageOwner();
@@ -100,14 +89,6 @@
       awaitPageOwner: pageOwner !== null,
     });
   }
-
-  // Reconcile against the live document.cookie smol_token (never restoring
-  // identity from stale SSR props after cross-tab logout or expiry).
-  $effect(() => {
-    void _cid;
-    void _kid;
-    reconcileSession();
-  });
 
   const isAuthenticated = $derived(Boolean(userState.contractId));
 
@@ -146,31 +127,71 @@
   }
 
   function handleNavigationSync() {
-    reconcileSession();
     syncFromLocation();
     // ViewTransition navigation: SWR refresh (no-op while fresh or in flight).
     ensureHeaderBalance();
   }
 
-  // Another tab signed out / switched accounts, or this tab is returning to
-  // the foreground: reconcile against the live session cookie immediately
-  // (never keep showing a signed-out wallet's pill until the next navigation).
-  function handleVisibility() {
-    if (document.visibilityState === 'visible') reconcileSession();
+  function handleAfterSwap() {
+    if (syncUserAuthFromSsr()) resetBalance();
+    handleNavigationSync();
   }
 
   onMount(() => {
+    let lastEpoch = readAuthEpochCookie();
+    async function refreshSession() {
+      lastEpoch = readAuthEpochCookie();
+      if (await refreshSessionFromServer(import.meta.env.PUBLIC_API_URL)) resetBalance();
+    }
+
+    function handleVisibility() {
+      if (document.visibilityState !== 'visible') return;
+      const epoch = readAuthEpochCookie();
+      if (epoch !== lastEpoch && !isLocalAuthEpoch(epoch)) void refreshSession();
+    }
+
+    // An auth change while Astro fetches the next document supersedes that
+    // document's session snapshot. Keep the newer identity through the swap.
+    let navigationGeneration = getSessionGeneration();
+    function handleBeforePreparation() {
+      navigationGeneration = getSessionGeneration();
+    }
+    function handleBeforeSwap(event: DocumentEventMap['astro:before-swap']) {
+      if (navigationGeneration === getSessionGeneration()) return;
+      const { dataset } = event.newDocument.documentElement;
+      dataset.smolCid = userState.contractId ?? '';
+      dataset.smolKid = userState.keyId ?? '';
+    }
+
+    if (syncUserAuthFromSsr()) resetBalance();
+    if (userState.contractId) {
+      void verifyInitialSession(import.meta.env.PUBLIC_API_URL).then((changed) => {
+        if (changed) resetBalance();
+      });
+    }
     syncFromLocation();
-    document.addEventListener('astro:after-swap', handleNavigationSync);
+    document.addEventListener('astro:before-preparation', handleBeforePreparation);
+    document.addEventListener('astro:before-swap', handleBeforeSwap);
+    document.addEventListener('astro:after-swap', handleAfterSwap);
     document.addEventListener('astro:page-load', handleNavigationSync);
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', reconcileSession);
-    const unsubscribeAuth = subscribeAuthTransitions(reconcileSession);
+    const unsubscribeAuth = subscribeAuthTransitions((detail) => {
+      if (detail?.action === 'logout') {
+        lastEpoch = readAuthEpochCookie();
+        if (userState.contractId) {
+          clearUserAuth();
+          resetBalance();
+        }
+        return;
+      }
+      void refreshSession();
+    });
     return () => {
-      document.removeEventListener('astro:after-swap', handleNavigationSync);
+      document.removeEventListener('astro:before-preparation', handleBeforePreparation);
+      document.removeEventListener('astro:before-swap', handleBeforeSwap);
+      document.removeEventListener('astro:after-swap', handleAfterSwap);
       document.removeEventListener('astro:page-load', handleNavigationSync);
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', reconcileSession);
       unsubscribeAuth();
     };
   });

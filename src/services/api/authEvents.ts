@@ -1,11 +1,28 @@
+import { readRawCookie } from '../../utils/sessionToken.ts';
+
 /**
  * Cross-tab auth notifications: the names, and the subscription a long-lived
- * shell (TopBar) uses to re-read the session cookie when another tab signs in
- * or out. Kept apart from `auth.ts` (which re-exports it) so every page's boot
- * closure carries only this, not the lazily loaded login / logout requests.
+ * shell uses to refresh its session when another tab signs in or out.
  */
 export const AUTH_TRANSITION_STORAGE_KEY = 'smol_auth_transition';
 export const AUTH_TRANSITION_CHANNEL = 'smol-auth-transitions';
+export const AUTH_EPOCH_COOKIE_NAME = 'smol_auth_epoch';
+export const AUTH_TRANSITION_SOURCE = Math.random().toString(36).slice(2);
+
+/** The non-secret revision shared by tabs and sibling origins. */
+export function readAuthEpochCookie(doc?: Pick<Document, 'cookie'> | null): string | null {
+  try {
+    const target = doc === undefined && typeof document !== 'undefined' ? document : doc;
+    const read = readRawCookie(target?.cookie, AUTH_EPOCH_COOKIE_NAME);
+    return read.value || null;
+  } catch {
+    return null;
+  }
+}
+
+export function isLocalAuthEpoch(epoch: string | null): boolean {
+  return epoch?.endsWith(`-${AUTH_TRANSITION_SOURCE}`) ?? false;
+}
 
 export function getSafeBroadcastChannelCtor(): typeof BroadcastChannel | null {
   try {
@@ -17,13 +34,15 @@ export function getSafeBroadcastChannelCtor(): typeof BroadcastChannel | null {
 
 type AuthEventTarget = Pick<Window, 'addEventListener' | 'removeEventListener'>;
 
+export type AuthTransitionDetail = { action?: 'logout' };
+
 /**
  * Call `onTransition` whenever another tab signs in / out (BroadcastChannel,
  * plus the `smol_auth_transition` storage event). Returns an idempotent
  * unsubscribe.
  */
 export function subscribeAuthTransitions(
-  onTransition: () => void,
+  onTransition: (detail?: AuthTransitionDetail) => void,
   options?: { BroadcastChannelCtor?: typeof BroadcastChannel | null; target?: AuthEventTarget | null }
 ): () => void {
   let channel: BroadcastChannel | null = null;
@@ -32,7 +51,9 @@ export function subscribeAuthTransitions(
     if (ChannelCtor) {
       channel = new ChannelCtor(AUTH_TRANSITION_CHANNEL);
       channel.onmessage = (event: MessageEvent) => {
-        if (event?.data?.type === 'auth-transition') onTransition();
+        if (event.data?.type === 'auth-transition' && event.data.source !== AUTH_TRANSITION_SOURCE) {
+          onTransition(event.data.action === 'logout' ? { action: 'logout' } : undefined);
+        }
       };
     }
   } catch {
@@ -41,7 +62,10 @@ export function subscribeAuthTransitions(
 
   const target = options?.target !== undefined ? options.target : typeof window !== 'undefined' ? window : null;
   const onStorage = (event: Event) => {
-    if ((event as StorageEvent).key === AUTH_TRANSITION_STORAGE_KEY) onTransition();
+    const storageEvent = event as StorageEvent;
+    if (storageEvent.key === AUTH_TRANSITION_STORAGE_KEY) {
+      onTransition(storageEvent.newValue?.startsWith('logout:') ? { action: 'logout' } : undefined);
+    }
   };
   target?.addEventListener('storage', onStorage);
 

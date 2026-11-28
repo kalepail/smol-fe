@@ -61,8 +61,7 @@
         closeAuthSheet();
       } else {
         mode = 'signin';
-        error =
-          'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.';
+        error = 'Your session changed while creating your account. Try again or sign in with your passkey.';
       }
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not create your account.';

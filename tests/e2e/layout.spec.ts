@@ -196,7 +196,7 @@ for (const vp of VIEWPORTS) {
 
     // Sign in via fixture cookie to verify logged-in composer, owner 2-take, 1-take, fallback, mixtapes & search
     await context.addCookies([
-      { name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' },
+      { name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' },
     ]);
 
     // 3. Logged-in Create

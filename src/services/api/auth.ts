@@ -1,8 +1,20 @@
 import { getAuthCookieDomain } from '../../utils/rpId.ts';
-import { readRawCookie } from '../../utils/sessionToken.ts';
-import { AUTH_TRANSITION_CHANNEL, AUTH_TRANSITION_STORAGE_KEY, getSafeBroadcastChannelCtor } from './authEvents.ts';
+import {
+  AUTH_EPOCH_COOKIE_NAME,
+  AUTH_TRANSITION_CHANNEL,
+  AUTH_TRANSITION_SOURCE,
+  AUTH_TRANSITION_STORAGE_KEY,
+  getSafeBroadcastChannelCtor,
+  readAuthEpochCookie,
+} from './authEvents.ts';
 
-export { AUTH_TRANSITION_CHANNEL, AUTH_TRANSITION_STORAGE_KEY, subscribeAuthTransitions } from './authEvents.ts';
+export {
+  AUTH_EPOCH_COOKIE_NAME,
+  AUTH_TRANSITION_CHANNEL,
+  AUTH_TRANSITION_STORAGE_KEY,
+  readAuthEpochCookie,
+  subscribeAuthTransitions,
+} from './authEvents.ts';
 
 export interface ConnectLoginPayload {
   type: 'connect';
@@ -21,32 +33,22 @@ export interface CreateLoginPayload {
 
 export type LoginPayload = ConnectLoginPayload | CreateLoginPayload;
 
-/**
- * Submit POST /login:
- * - `type: 'connect'` uses `credentials: 'include'` (already-deployed wallet,
- *   atomic) so cross-subdomain `Set-Cookie` on `.smol.xyz` persists.
- * - `type: 'create'` uses `credentials: 'omit'` to prevent an unfinished signup
- *   from installing a 30-day `.smol.xyz` cookie before Turnstile and wallet
- *   relay (`send(signedTx)`) succeed; revisit only when server defers cookie
- *   issuance / Phase 5 post-deploy auth ships alongside `httpOnly`.
- */
+/** The API installs the session cookie on successful login. */
 export async function submitLogin(
   apiUrl: string,
   payload: LoginPayload,
   fetchImpl: typeof fetch = fetch,
-): Promise<string> {
+): Promise<void> {
   const response = await fetchImpl(`${apiUrl}/login`, {
     method: 'POST',
-    credentials: payload.type === 'connect' ? 'include' : 'omit',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
   });
 
-  if (response.ok) {
-    return response.text();
-  }
+  if (response.ok) return;
 
   const fallback =
     payload.type === 'create' ? 'Account creation failed.' : 'Sign in failed.';
@@ -61,10 +63,10 @@ export async function submitLogout(apiUrl: string, fetchImpl: typeof fetch = fet
   await fetchImpl(`${apiUrl}/logout`, {
     method: 'POST',
     credentials: 'include',
+    keepalive: true,
   });
 }
 
-export const AUTH_EPOCH_COOKIE_NAME = 'smol_auth_epoch';
 const AUTH_EPOCH_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 let transitionSeq = 0;
@@ -82,23 +84,6 @@ function getSafeLocalStorage(): Storage | null {
 function getSafeDocument(): Pick<Document, 'cookie'> | null {
   try {
     return typeof document !== 'undefined' ? document : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Read the non-secret session revision cookie (`smol_auth_epoch`): an opaque
- * stamp scoped like `smol_token`, moved on every explicit sign-in / sign-out,
- * so an in-flight signup sees a competing transition from any tab or sibling
- * origin even when neither cookie snapshot has a `smol_token`.
- */
-export function readAuthEpochCookie(doc?: Pick<Document, 'cookie'> | null): string | null {
-  const target = doc !== undefined ? doc : getSafeDocument();
-  if (!target) return null;
-  try {
-    const read = readRawCookie(target.cookie, AUTH_EPOCH_COOKIE_NAME);
-    return read.present && !read.malformedEncoding && read.value ? read.value : null;
   } catch {
     return null;
   }
@@ -147,7 +132,7 @@ export function buildAuthEpochCookieString(
  * Read the non-secret cross-tab auth transition marker from localStorage.
  * Stores no credentials or tokens — only an opaque monotonic/random stamp
  * written on explicit sign-in or sign-out so an in-flight signup can detect
- * a competing sign-in or sign-out even when both cookie snapshots are empty.
+ * a competing sign-in or sign-out.
  */
 export function readAuthTransitionMarker(
   storage?: Pick<Storage, 'getItem'> | null,
@@ -162,14 +147,14 @@ export function readAuthTransitionMarker(
 }
 
 /**
- * Announce an explicit sign-in / sign-out AFTER `smol_token` holds its new
- * value (or is gone), via:
+ * Announce an explicit sign-in / sign-out via:
  * 1. `smol_auth_epoch` cookie (sibling origins at the session cookie scope),
  * 2. `localStorage['smol_auth_transition']` (quota- and SecurityError-safe),
  * 3. `BroadcastChannel('smol-auth-transitions')` (works even when storage is denied/full).
- * Other tabs then re-read the session cookie (`subscribeAuthTransitions`).
+ * Other tabs then refresh their session (`subscribeAuthTransitions`).
  */
 export function notifyAuthTransition(options?: {
+  action?: 'logout';
   storage?: Pick<Storage, 'setItem'> | null;
   BroadcastChannelCtor?: typeof BroadcastChannel | null;
   document?: Pick<Document, 'cookie'> | null;
@@ -177,7 +162,8 @@ export function notifyAuthTransition(options?: {
   isHttps?: boolean;
 }): string {
   transitionSeq += 1;
-  const marker = `${Date.now()}-${transitionSeq}-${Math.random().toString(36).slice(2, 8)}`;
+  const prefix = options?.action === 'logout' ? 'logout:' : '';
+  const marker = `${prefix}${Date.now()}-${transitionSeq}-${AUTH_TRANSITION_SOURCE}`;
 
   const doc = options?.document !== undefined ? options.document : getSafeDocument();
   if (doc) {
@@ -202,7 +188,11 @@ export function notifyAuthTransition(options?: {
   if (ChannelCtor) {
     try {
       const channel = new ChannelCtor(AUTH_TRANSITION_CHANNEL);
-      channel.postMessage({ type: 'auth-transition' });
+      channel.postMessage({
+        type: 'auth-transition',
+        source: AUTH_TRANSITION_SOURCE,
+        ...(options?.action ? { action: options.action } : {}),
+      });
       channel.close();
     } catch {
       // Ignore BroadcastChannel errors.
@@ -243,7 +233,7 @@ export function observeAuthTransitions(options?: {
     try {
       channel = new ChannelCtor(AUTH_TRANSITION_CHANNEL);
       channel.onmessage = (event: MessageEvent) => {
-        if (event?.data?.type === 'auth-transition') {
+        if (event.data?.type === 'auth-transition' && event.data.source !== AUTH_TRANSITION_SOURCE) {
           sawChannelEvent = true;
         }
       };
@@ -270,43 +260,28 @@ export function observeAuthTransitions(options?: {
   };
 }
 
-export interface CreateAccountSessionResult {
-  jwt: string;
-  committed: boolean;
-}
-
-/**
- * Run signup login (`credentials: 'omit'`, preserving the API's undeployed-wallet
- * precondition without installing a provisional cookie) followed by wallet
- * deployment. Only after `deployWallet()` succeeds does it commit the session —
- * and if another tab signed in or explicitly signed out while the passkey prompt
- * or deployment was in flight, it preserves that tab's state and returns
- * `{ committed: false }`.
- */
+/** Install the API session and commit locally once the wallet is deployed. */
 export async function createAccountSession(params: {
   apiUrl: string;
   payload: CreateLoginPayload;
   deployWallet: () => Promise<unknown>;
-  initialCookieToken?: string | null;
-  readLiveCookieToken: () => string | null;
   hasCompetingAuthEvent?: () => boolean;
-  commitSession: (jwt: string) => void;
+  commitSession: () => void;
   fetchImpl?: typeof fetch;
-}): Promise<CreateAccountSessionResult> {
+}): Promise<{ committed: boolean }> {
+  if (params.hasCompetingAuthEvent?.()) return { committed: false };
   const fetchImpl = params.fetchImpl ?? fetch;
-  const initialCookieToken =
-    params.initialCookieToken !== undefined
-      ? params.initialCookieToken
-      : params.readLiveCookieToken();
-
-  const jwt = await submitLogin(params.apiUrl, params.payload, fetchImpl);
-  await params.deployWallet();
-
-  const liveCookieNow = params.readLiveCookieToken();
-  if (liveCookieNow !== initialCookieToken || params.hasCompetingAuthEvent?.()) {
-    return { jwt, committed: false };
+  await submitLogin(params.apiUrl, params.payload, fetchImpl);
+  try {
+    await params.deployWallet();
+  } catch (error) {
+    if (!params.hasCompetingAuthEvent?.()) {
+      await submitLogout(params.apiUrl, fetchImpl).catch(() => {});
+    }
+    throw error;
   }
 
-  params.commitSession(jwt);
-  return { jwt, committed: true };
+  if (params.hasCompetingAuthEvent?.()) return { committed: false };
+  params.commitSession();
+  return { committed: true };
 }

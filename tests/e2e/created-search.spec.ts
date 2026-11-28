@@ -18,14 +18,18 @@ function fakeJwt(sub: string) {
 }
 
 async function signIn(context: BrowserContext, wallet = OWNER) {
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(wallet), url: FRONTEND_URL }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(wallet), url: FRONTEND_URL }]);
 }
 
-/** Another tab changed the session; this tab reconciles when it regains focus. */
+/** Another tab changed the session; this tab reconciles via the cross-tab auth transition channel. */
 async function switchSession(page: Page, context: BrowserContext, wallet: string | null) {
   if (wallet) await signIn(context, wallet);
-  else await context.clearCookies();
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  else await context.clearCookies({ name: 'smol_token' });
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('smol-auth-transitions');
+    channel.postMessage({ type: 'auth-transition', source: 'other-tab' });
+    channel.close();
+  });
 }
 
 /** Every browser GET /created list request, as parsed URLs (plus the cookie owner it carried). */

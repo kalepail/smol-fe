@@ -33,7 +33,7 @@ function fakeJwt(sub: string) {
 }
 
 async function signIn(context: BrowserContext) {
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(COLLECTOR), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(COLLECTOR), url: 'http://127.0.0.1:4328' }]);
 }
 
 async function capture(page: Page, name: string) {

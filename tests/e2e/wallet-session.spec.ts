@@ -32,7 +32,7 @@ test('held restore for A → B logs in → A released: getConnectedAccount() ret
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(COLLECTOR, KEY_A), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(COLLECTOR, KEY_A), url: 'http://127.0.0.1:4328' }]);
   await page.goto('/');
   await expect(page.getByRole('button', { name: /Open account menu/i })).toBeVisible({ timeout: 15_000 });
 
@@ -106,7 +106,7 @@ test('held restore for A → B logs in → A released: getConnectedAccount() ret
 });
 
 test('logout during a held restore: the restore never yields a signer', async ({ page, context }) => {
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(COLLECTOR, KEY_A), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(COLLECTOR, KEY_A), url: 'http://127.0.0.1:4328' }]);
   await page.goto('/');
   await expect(page.getByRole('button', { name: /Open account menu/i })).toBeVisible({ timeout: 15_000 });
   const outcome = await page.evaluate(
@@ -134,14 +134,10 @@ test('logout during a held restore: the restore never yields a signer', async ({
         (e: Error) => `${e.name}: ${e.message}`
       );
       while (!started) await new Promise((r) => setTimeout(r, 5));
-      // Same order as useAuthentication().logout() (minus its navigation):
-      // signOutWallet(), clearUserAuth(), then the session cookie is removed.
-      const { clearUserAuth } = await load('/src/stores/user.svelte.ts');
-      const { removeCookie } = await load('/src/utils/cookies.ts');
-      wallet.signOutWallet();
-      clearUserAuth();
-      removeCookie('smol_token', { path: '/' });
+      const { useAuthentication } = await load('/src/hooks/useAuthentication.ts');
+      const logout = useAuthentication().logout();
       releaseA();
+      await logout;
       return restoreA;
     },
     { A: COLLECTOR, KEY_A }
@@ -154,7 +150,7 @@ test('logout during a held restore: the restore never yields a signer', async ({
 // ---------------------------------------------------------------------------
 
 async function signInAs(context: BrowserContext, sub: string, key: string) {
-  await context.addCookies([{ name: 'smol_token', value: fakeJwt(sub, key), url: 'http://127.0.0.1:4328' }]);
+  await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeJwt(sub, key), url: 'http://127.0.0.1:4328' }]);
 }
 
 /** Relayer POSTs the page sent (never the real network). */

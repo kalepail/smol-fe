@@ -12,23 +12,21 @@ test('a newer login or a logout makes an in-flight login stale', () => {
   assert.equal(auth.isCurrent(first), false, 'a passkey prompt that resolves late must not commit');
   assert.equal(auth.isCurrent(second), true);
 
-  auth.commit('jwt-2');
-  assert.equal(auth.committed, 'jwt-2');
-
   const { ticket } = auth.signOut(async () => undefined);
   assert.equal(auth.isCurrent(second), false, 'logout supersedes the login');
   assert.equal(auth.isCurrent(ticket), true, 'the logout still owns the tab: it may navigate home');
-  assert.equal(auth.committed, null, 'a stale POST /login response is put back to signed out');
 
   auth.begin();
   assert.equal(auth.isCurrent(ticket), false, 'a login started after logout cancels its redirect');
 });
 
-test('logout request runs after the synchronous sign-out, settles even on failure, and is awaited by the next login', async () => {
+test('logout waits for an earlier login response and settles before the next login', async () => {
   const auth = new AuthGeneration();
   const events: string[] = [];
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
+  let finishPreviousLogin!: () => void;
+  auth.trackRequest(new Promise<void>((resolve) => { finishPreviousLogin = resolve; }));
 
   const { done } = auth.signOut(async () => {
     events.push('logout:sent');
@@ -36,10 +34,11 @@ test('logout request runs after the synchronous sign-out, settles even on failur
     throw new Error('network');
   });
   events.push('signed-out-locally');
-  const login = auth.logoutSettled().then(() => events.push('login:submit'));
+  const login = auth.requestsSettled().then(() => events.push('login:submit'));
 
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(events, ['signed-out-locally', 'logout:sent']);
+  assert.deepEqual(events, ['signed-out-locally']);
+  finishPreviousLogin();
   release();
   await done;
   await login;
@@ -79,6 +78,10 @@ test('notifyAuthTransition reaches another tab via BroadcastChannel and storage;
   let heard = 0;
   const unsubscribe = subscribeAuthTransitions(() => heard++, { BroadcastChannelCtor: Ctor, target });
   notifyAuthTransition({ storage, document: null, BroadcastChannelCtor: Ctor });
+  assert.equal(heard, 1, 'storage event only, since the broadcast came from this tab');
+  const peer = new FakeChannel('smol-auth-transitions');
+  peer.postMessage({ type: 'auth-transition', source: 'peer' });
+  peer.close();
   assert.equal(heard, 2, 'storage event + BroadcastChannel message');
   assert.ok(stored.get('smol_auth_transition'), 'an opaque marker, never a token');
 

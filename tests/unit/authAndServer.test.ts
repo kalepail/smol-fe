@@ -49,7 +49,7 @@ test('submitLogin sends credentials: include on connect POST /login', async () =
     return new Response('jwt-connect-token', { status: 200 });
   };
 
-  const token = await submitLogin(
+  await submitLogin(
     'https://api.smol.xyz',
     {
       type: 'connect',
@@ -60,7 +60,6 @@ test('submitLogin sends credentials: include on connect POST /login', async () =
     fakeFetch,
   );
 
-  assert.equal(token, 'jwt-connect-token');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.smol.xyz/login');
   assert.equal(calls[0].init?.method, 'POST');
@@ -74,14 +73,14 @@ test('submitLogin sends credentials: include on connect POST /login', async () =
   });
 });
 
-test('submitLogin sends credentials: omit on create POST /login so no provisional cookie installs pre-deploy', async () => {
+test('submitLogin includes credentials on create and accepts a JSON response', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
-    return new Response('jwt-create-token', { status: 200 });
+    return Response.json({ ok: true, contractId: 'CCONTRACT456', keyId: 'key-456', username: 'alice' });
   };
 
-  const token = await submitLogin(
+  await submitLogin(
     'https://api.smol.xyz',
     {
       type: 'create',
@@ -93,11 +92,10 @@ test('submitLogin sends credentials: omit on create POST /login so no provisiona
     fakeFetch,
   );
 
-  assert.equal(token, 'jwt-create-token');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.smol.xyz/login');
   assert.equal(calls[0].init?.method, 'POST');
-  assert.equal(calls[0].init?.credentials, 'omit');
+  assert.equal(calls[0].init?.credentials, 'include');
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
     type: 'create',
     keyId: 'key-456',
@@ -121,194 +119,67 @@ test('submitLogout sends POST /logout with credentials: include', async () => {
   assert.equal(calls[0].init?.credentials, 'include');
 });
 
-test('createAccountSession commits only after deploy succeeds and preserves competing tab logins', async () => {
-  // 1. Happy path: login (credentials: omit) -> deploy -> commitSession
-  const events: string[] = [];
-  const fetchCalls: { url: string; init?: RequestInit }[] = [];
-  const okFetch: typeof fetch = async (input, init) => {
-    fetchCalls.push({ url: String(input), init });
-    events.push(`fetch:${String(input)}`);
-    return new Response('issued-jwt-1', { status: 200 });
-  };
+const createPayload = {
+  type: 'create',
+  keyId: 'key-1',
+  contractId: 'C1',
+  response: { id: 'key-1' },
+  username: 'alice',
+} as const;
 
-  const okRes = await createAccountSession({
-    apiUrl: 'https://api.smol.xyz',
-    payload: {
-      type: 'create',
-      keyId: 'k1',
-      contractId: 'C1',
-      response: { id: 'k1' },
-      username: 'alice',
-    },
-    deployWallet: async () => {
-      events.push('deployWallet');
-    },
-    readLiveCookieToken: () => null,
-    commitSession: (jwt) => {
-      events.push(`commit:${jwt}`);
-    },
-    fetchImpl: okFetch,
-  });
-
-  assert.deepEqual(okRes, { jwt: 'issued-jwt-1', committed: true });
-  assert.deepEqual(events, [
-    'fetch:https://api.smol.xyz/login',
-    'deployWallet',
-    'commit:issued-jwt-1',
-  ]);
-  assert.equal(fetchCalls[0].init?.credentials, 'omit');
-
-  // 2. Relay/Turnstile failure -> never commits, never calls /logout
-  let committedOnFail = false;
-  await assert.rejects(
-    createAccountSession({
+for (const scenario of ['success', 'competing before login', 'competing during deploy', 'failed deploy', 'competing during failed deploy']) {
+  test(`createAccountSession handles ${scenario}`, async () => {
+    const events: string[] = [];
+    let competing = scenario === 'competing before login';
+    const deployError = new Error('Relayer proxy error: Turnstile failed');
+    const result = createAccountSession({
       apiUrl: 'https://api.smol.xyz',
-      payload: {
-        type: 'create',
-        keyId: 'k2',
-        contractId: 'C2',
-        response: { id: 'k2' },
-        username: 'bob',
-      },
+      payload: createPayload,
+      hasCompetingAuthEvent: () => competing,
       deployWallet: async () => {
-        throw new Error('Relayer proxy error: Turnstile failed');
+        events.push('deploy');
+        competing = scenario.startsWith('competing');
+        if (scenario.endsWith('failed deploy')) throw deployError;
       },
-      readLiveCookieToken: () => null,
-      commitSession: () => {
-        committedOnFail = true;
-      },
-      fetchImpl: okFetch,
-    }),
-    /Relayer proxy error: Turnstile failed/,
-  );
-  assert.equal(committedOnFail, false);
-
-  // 3. Broken 2xx login body -> never deploys, never commits
-  const brokenBodyFetch: typeof fetch = async () => {
-    const brokenStream = new ReadableStream({
-      start(controller) {
-        controller.error(new Error('aborted 2xx login body'));
+      commitSession: () => events.push('commit'),
+      fetchImpl: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        events.push(path);
+        assert.equal(init?.credentials, 'include');
+        if (path === '/logout') throw new Error('Network unavailable');
+        const unreadable = new ReadableStream({
+          start(controller) {
+            controller.error(new Error('The success body must never be read'));
+          },
+        });
+        return new Response(unreadable, { status: 200 });
       },
     });
-    return new Response(brokenStream, { status: 200 });
-  };
-  let deployedOnBroken = false;
-  let committedOnBroken = false;
-  await assert.rejects(
-    createAccountSession({
-      apiUrl: 'https://api.smol.xyz',
-      payload: {
-        type: 'create',
-        keyId: 'k3',
-        contractId: 'C3',
-        response: { id: 'k3' },
-        username: 'broken',
-      },
-      deployWallet: async () => {
-        deployedOnBroken = true;
-      },
-      readLiveCookieToken: () => null,
-      commitSession: () => {
-        committedOnBroken = true;
-      },
-      fetchImpl: brokenBodyFetch,
-    }),
-    /aborted 2xx login body/,
-  );
-  assert.equal(deployedOnBroken, false);
-  assert.equal(committedOnBroken, false);
 
-  // 4. Another tab signed in while deployWallet was in flight -> committed: false, commitSession NOT called
-  let liveCookie: string | null = null;
-  let committedOverOther = false;
-  const supersededRes = await createAccountSession({
-    apiUrl: 'https://api.smol.xyz',
-    payload: {
-      type: 'create',
-      keyId: 'k4',
-      contractId: 'C4',
-      response: { id: 'k4' },
-      username: 'superseded',
-    },
-    deployWallet: async () => {
-      liveCookie = 'other-tab-jwt';
-    },
-    readLiveCookieToken: () => liveCookie,
-    commitSession: () => {
-      committedOverOther = true;
-    },
-    fetchImpl: okFetch,
+    switch (scenario) {
+      case 'success':
+        assert.deepEqual(await result, { committed: true });
+        assert.deepEqual(events, ['/login', 'deploy', 'commit']);
+        break;
+      case 'competing before login':
+        assert.deepEqual(await result, { committed: false });
+        assert.deepEqual(events, []);
+        break;
+      case 'competing during deploy':
+        assert.deepEqual(await result, { committed: false });
+        assert.deepEqual(events, ['/login', 'deploy']);
+        break;
+      case 'failed deploy':
+        await assert.rejects(result, deployError);
+        assert.deepEqual(events, ['/login', 'deploy', '/logout']);
+        break;
+      case 'competing during failed deploy':
+        await assert.rejects(result, deployError);
+        assert.deepEqual(events, ['/login', 'deploy']);
+        break;
+    }
   });
-  assert.deepEqual(supersededRes, { jwt: 'issued-jwt-1', committed: false });
-  assert.equal(committedOverOther, false);
-
-  // 5. Initial cookie captured BEFORE passkey prompt (null), Tab B signed in during prompt -> committed: false
-  let committedOverPromptLogin = false;
-  const promptSupersededRes = await createAccountSession({
-    apiUrl: 'https://api.smol.xyz',
-    payload: {
-      type: 'create',
-      keyId: 'k5',
-      contractId: 'C5',
-      response: { id: 'k5' },
-      username: 'prompt-superseded',
-    },
-    deployWallet: async () => {},
-    initialCookieToken: null,
-    readLiveCookieToken: () => 'tab-b-prompt-jwt',
-    commitSession: () => {
-      committedOverPromptLogin = true;
-    },
-    fetchImpl: okFetch,
-  });
-  assert.deepEqual(promptSupersededRes, { jwt: 'issued-jwt-1', committed: false });
-  assert.equal(committedOverPromptLogin, false);
-
-  // 6. Tab B signed in AND signed out (both cookie snapshots are null) -> hasCompetingAuthEvent catches it
-  let committedAfterSignOut = false;
-  const signOutSupersededRes = await createAccountSession({
-    apiUrl: 'https://api.smol.xyz',
-    payload: {
-      type: 'create',
-      keyId: 'k6',
-      contractId: 'C6',
-      response: { id: 'k6' },
-      username: 'signout-superseded',
-    },
-    deployWallet: async () => {},
-    initialCookieToken: null,
-    readLiveCookieToken: () => null,
-    hasCompetingAuthEvent: () => true,
-    commitSession: () => {
-      committedAfterSignOut = true;
-    },
-    fetchImpl: okFetch,
-  });
-  assert.deepEqual(signOutSupersededRes, { jwt: 'issued-jwt-1', committed: false });
-  assert.equal(committedAfterSignOut, false);
-
-  // 7. Started signed in as old cookie, another origin/tab logged out (liveCookieNow === null) -> committed: false
-  let committedAfterCookieDisappeared = false;
-  const disappearedRes = await createAccountSession({
-    apiUrl: 'https://api.smol.xyz',
-    payload: {
-      type: 'create',
-      keyId: 'k7',
-      contractId: 'C7',
-      response: { id: 'k7' },
-      username: 'disappeared-cookie',
-    },
-    deployWallet: async () => {},
-    initialCookieToken: 'prior-jwt',
-    readLiveCookieToken: () => null,
-    commitSession: () => {
-      committedAfterCookieDisappeared = true;
-    },
-    fetchImpl: okFetch,
-  });
-  assert.deepEqual(disappearedRes, { jwt: 'issued-jwt-1', committed: false });
-  assert.equal(committedAfterCookieDisappeared, false);
-});
+}
 
 test('notifyAuthTransition and observeAuthTransitions detect transitions via localStorage AND via BroadcastChannel under storage quota', () => {
   // 1. localStorage-only path (BroadcastChannel unavailable)
@@ -366,11 +237,15 @@ test('notifyAuthTransition and observeAuthTransitions detect transitions via loc
     storage: quotaStorage,
     BroadcastChannelCtor: FakeChannel as unknown as typeof BroadcastChannel,
   });
+  assert.equal(observerWithChannel.hasCompetingTransition(), false, 'ignore messages from this tab');
+  const peer = new FakeChannel('smol-auth-transitions');
+  peer.postMessage({ type: 'auth-transition', source: 'peer' });
   assert.equal(observerWithChannel.hasCompetingTransition(), true);
 
+  peer.close();
   observerWithChannel.close();
   assert.equal(channels.size, 0);
-  assert.equal(closedCount, 2);
+  assert.equal(closedCount, 3);
 });
 
 test('smol_auth_epoch cookie scopes identically to smol_token and detects cross-origin transitions without storage or BroadcastChannel', () => {
@@ -1064,6 +939,10 @@ test('subscribeAuthTransitions fires on another tab\'s BroadcastChannel or stora
     document: null,
     BroadcastChannelCtor: FakeChannel as unknown as typeof BroadcastChannel,
   });
+  assert.equal(fired, 0, 'this tab’s own broadcast is ignored');
+  const peer = new FakeChannel('smol-auth-transitions');
+  peer.postMessage({ type: 'auth-transition', source: 'peer' });
+  peer.close();
   assert.equal(fired, 1, 'BroadcastChannel transition');
   emitStorage('unrelated');
   assert.equal(fired, 1);

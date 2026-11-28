@@ -192,7 +192,8 @@ test.describe('Authentication and signed-in grids', () => {
 
     // Verify Set-Cookie / cookie persisted
     const cookiesAfterLogin = await page.context().cookies(FRONTEND_URL);
-    expect(cookiesAfterLogin.some((c) => c.name === 'smol_token' && c.value.length > 0)).toBe(true);
+    expect(cookiesAfterLogin.find((c) => c.name === 'smol_token')).toMatchObject({ httpOnly: true });
+    expect(await page.evaluate(() => document.cookie)).not.toContain('smol_token=');
 
     // Hold POST /logout briefly so we can verify SmolGrid clears private tracks BEFORE navigation to /
     let releaseLogout!: () => void;
@@ -262,7 +263,7 @@ test.describe('Authentication and signed-in grids', () => {
     await expect(page).toHaveURL('/');
   });
 
-  test('create account omits provisional Set-Cookie during deploy and installs session only after deploy succeeds', async ({
+  test('create account accepts an HttpOnly cookie and commits local state after deploy succeeds', async ({
     page,
     context,
   }) => {
@@ -287,12 +288,12 @@ test.describe('Authentication and signed-in grids', () => {
       keyId: USER_KEY_ID,
       username: 'smol-tester',
     });
-    // Server returned Set-Cookie, but credentials: 'omit' prevented the browser from storing it pre-deploy!
-    expect(await loginResponse.headerValue('set-cookie')).toContain('smol_token=');
-    await page.waitForTimeout(100);
-    expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
+    expect(await loginResponse.headerValue('set-cookie')).toContain('HttpOnly');
+    await page.waitForFunction(() => '__smolFinishDeferredSend' in globalThis);
+    expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toMatchObject({ httpOnly: true });
+    await expect(page.getByRole('button', { name: 'Open account menu' })).toHaveCount(0);
 
-    // Finish wallet relay -> now cookie is written and /liked loads without reload
+    // Finish wallet relay so the local session commits and /liked loads without reload.
     await page.evaluate(() => {
       (globalThis as unknown as { __smolFinishDeferredSend?: () => void }).__smolFinishDeferredSend?.();
     });
@@ -302,7 +303,7 @@ test.describe('Authentication and signed-in grids', () => {
     expect((await context.cookies(FRONTEND_URL)).some((c) => c.name === 'smol_token')).toBe(true);
   });
 
-  test('failed signup relay installs zero cookies (no /logout needed) and reload stays logged out', async ({
+  test('failed signup relay clears the provisional cookie through /logout', async ({
     page,
     context,
   }) => {
@@ -330,7 +331,7 @@ test.describe('Authentication and signed-in grids', () => {
 
     await expect(sheet.getByRole('alert')).toContainText('Relayer proxy error: Turnstile rejected');
     await expect(page.getByRole('button', { name: 'Open account menu' })).toHaveCount(0);
-    expect(logoutCalls).toBe(0);
+    expect(logoutCalls).toBe(1);
     expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
 
     await page.reload();
@@ -339,73 +340,36 @@ test.describe('Authentication and signed-in grids', () => {
     expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
   });
 
-  test('closing a signup tab mid-deploy leaves zero unfinished session cookies across tabs', async ({
-    context,
-  }) => {
-    const pendingContract = 'CPENDINGCLOSE000000000000000000000000000000000000000000001';
-    const tabA = await context.newPage();
-    await installPasskeyAuthSeam(tabA, {
-      contractId: pendingContract,
-      keyId: 'pending-close-key',
-      deferSend: true,
-    });
-
-    await tabA.goto('/liked');
-    await tabA.locator('#main').getByRole('button', { name: 'Sign in', exact: true }).click();
-    const sheet = tabA.locator('dialog[open]');
-    await sheet.getByText('Create account', { exact: true }).click();
-    await sheet.getByLabel('Username').fill('closed-tab-user');
-
-    const loginPromise = tabA.waitForResponse(
-      (res) => res.url() === `${API_URL}/login` && res.request().method() === 'POST',
-    );
-    await sheet.getByRole('button', { name: 'Create account' }).click();
-    expect((await loginPromise).status()).toBe(200);
-
-    // Closing the signup tab leaves no unfinished session in other tabs.
-    await tabA.close();
-
-    const tabB = await context.newPage();
-    await tabB.goto('/liked');
-    await expect(tabB.getByRole('heading', { name: 'Sign in to see liked songs' })).toBeVisible();
-    await expect(tabB.getByRole('button', { name: 'Open account menu' })).toHaveCount(0);
-    expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
-    await tabB.close();
-  });
-
-  test('signup commits cleanly even when server returns 200 JWT body without Set-Cookie', async ({
-    page,
-    context,
-  }) => {
-    const noCookieContract = 'CNOCOOKIEHDR0000000000000000000000000000000000000000000001';
-    const bodyOnlyJwt = validSmolJwt(noCookieContract, 'no-cookie-key');
-    await installPasskeyAuthSeam(page, {
-      contractId: noCookieContract,
-      keyId: 'no-cookie-key',
-    });
-    await page.route(`${API_URL}/login`, async (route) => {
+  test('signed-in mount clears a post-rotation cookie with one quiet session request', async ({ page, context }) => {
+    const sessionRequests: string[] = [];
+    await page.route(`${API_URL}/session`, async (route) => {
+      sessionRequests.push(route.request().method());
+      expect((await route.request().allHeaders()).cookie).toContain('smol_token=');
       await route.fulfill({
-        status: 200,
+        json: { authenticated: false, contractId: null, keyId: null, username: null },
         headers: {
           'Access-Control-Allow-Origin': FRONTEND_URL,
-          'Content-Type': 'text/plain',
+          'Access-Control-Allow-Credentials': 'true',
+          'Cache-Control': 'private, no-store',
+          'Set-Cookie': 'smol_token=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly',
         },
-        body: bodyOnlyJwt,
       });
     });
 
-    await page.goto('/liked');
-    await page.locator('#main').getByRole('button', { name: 'Sign in', exact: true }).click();
-    const sheet = page.locator('dialog[open]');
-    await sheet.getByText('Create account', { exact: true }).click();
-    await sheet.getByLabel('Username').fill('no-setcookie-user');
-    await sheet.getByRole('button', { name: 'Create account' }).click();
+    await context.addCookies([
+      { name: 'smol_token', httpOnly: true, value: validSmolJwt(), url: FRONTEND_URL },
+    ]);
+    const sessionResponse = page.waitForResponse(`${API_URL}/session`);
+    const document = await page.goto('/liked');
+    expect(await document!.text()).toContain(`data-smol-cid="${USER_CONTRACT}"`);
+    await sessionResponse;
+    await expect(page.getByRole('heading', { name: 'Sign in to see liked songs' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-smol-cid', '');
+    expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
 
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Play First Track' })).toBeVisible();
-    const persisted = (await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token');
-    expect(persisted?.value).toBe(bodyOnlyJwt);
+    await page.reload();
+    await expect(page.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    expect(sessionRequests).toEqual(['GET']);
   });
 
   test('another tab signing in during deploy preserves the other tab session and surfaces AuthSheet recovery alert', async ({
@@ -451,7 +415,7 @@ test.describe('Authentication and signed-in grids', () => {
       (globalThis as unknown as { __smolFinishDeferredSend?: () => void }).__smolFinishDeferredSend?.();
     });
     await expect(sheetA.getByRole('alert')).toContainText(
-      'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.',
+      'Your session changed while creating your account. Try again or sign in with your passkey.',
     );
     await expect(sheetA.getByRole('button', { name: 'Sign in with passkey' })).toBeVisible();
 
@@ -510,7 +474,7 @@ test.describe('Authentication and signed-in grids', () => {
     await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign in with passkey' }).click();
     await expect(tabB.getByRole('button', { name: 'Open account menu' })).toBeVisible();
 
-    // Release Tab A's passkey prompt -> POST /login + relay finish -> must keep Tab B's session!
+    // Tab A sees the competing login before it sends its own POST.
     await tabA.evaluate(() => {
       (
         globalThis as unknown as { __smolFinishDeferredCreateWallet?: () => void }
@@ -518,7 +482,7 @@ test.describe('Authentication and signed-in grids', () => {
     });
 
     await expect(sheetA.getByRole('alert')).toContainText(
-      'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.',
+      'Your session changed while creating your account. Try again or sign in with your passkey.',
     );
     await expect(sheetA.getByRole('button', { name: 'Sign in with passkey' })).toBeVisible();
 
@@ -600,7 +564,7 @@ test.describe('Authentication and signed-in grids', () => {
       (globalThis as unknown as { __smolFinishDeferredSend?: () => void }).__smolFinishDeferredSend?.();
     });
     await expect(sheetA.getByRole('alert')).toContainText(
-      'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.',
+      'Your session changed while creating your account. Try again or sign in with your passkey.',
     );
     await expect(sheetA.getByRole('button', { name: 'Sign in with passkey' })).toBeVisible();
 
@@ -655,6 +619,11 @@ test.describe('Authentication and signed-in grids', () => {
       expect(await tabA.evaluate(() => window.location.origin)).toBe(FRONTEND_URL);
       expect(proxy.origin).not.toBe(FRONTEND_URL);
 
+      // Under HttpOnly cookies, Tab A's POST /login installed the provisional cookie; Tab B signs out first, then signs in as otherContract.
+      await tabB.getByRole('button', { name: 'Open account menu' }).click();
+      await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
+      await expect(tabB).toHaveURL(`${proxy.origin}/`);
+      await tabB.goto(`${proxy.origin}/liked`);
       await tabB.locator('#main').getByRole('button', { name: 'Sign in', exact: true }).click();
       await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign in with passkey' }).click();
       await expect(tabB.getByRole('button', { name: 'Open account menu' })).toBeVisible();
@@ -677,7 +646,7 @@ test.describe('Authentication and signed-in grids', () => {
         (globalThis as unknown as { __smolFinishDeferredSend?: () => void }).__smolFinishDeferredSend?.();
       });
       await expect(sheetA.getByRole('alert')).toContainText(
-        'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.',
+        'Your session changed while creating your account. Try again or sign in with your passkey.',
       );
       await expect(sheetA.getByRole('button', { name: 'Sign in with passkey' })).toBeVisible();
 
@@ -783,6 +752,10 @@ test.describe('Authentication and signed-in grids', () => {
     expect((await loginAPromise).status()).toBe(200);
 
     await tabB.goto('/liked');
+    await tabB.getByRole('button', { name: 'Open account menu' }).click();
+    await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
+    await expect(tabB).toHaveURL('/');
+    await tabB.goto('/liked');
     await tabB.locator('#main').getByRole('button', { name: 'Sign in', exact: true }).click();
     await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign in with passkey' }).click();
     await expect(tabB.getByRole('button', { name: 'Open account menu' })).toBeVisible();
@@ -796,7 +769,7 @@ test.describe('Authentication and signed-in grids', () => {
       (globalThis as unknown as { __smolFinishDeferredSend?: () => void }).__smolFinishDeferredSend?.();
     });
     await expect(sheetA.getByRole('alert')).toContainText(
-      'Your passkey wallet was created, but another tab changed your session. Sign in with your passkey to continue.',
+      'Your session changed while creating your account. Try again or sign in with your passkey.',
     );
     expect((await context.cookies(FRONTEND_URL)).find((c) => c.name === 'smol_token')).toBeUndefined();
 
@@ -920,20 +893,49 @@ test.describe('Authentication and signed-in grids', () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await context.addCookies([
-      { name: 'smol_token', value: validSmolJwt(), url: FRONTEND_URL },
+      { name: 'smol_token', httpOnly: true, value: validSmolJwt(), url: FRONTEND_URL },
     ]);
 
+    const sessionRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url() === `${API_URL}/session`) sessionRequests.push(request.method());
+    });
+    const sessionResponse = page.waitForResponse(`${API_URL}/session`);
     await page.goto('/liked');
+    await sessionResponse;
     await expect(page.getByRole('button', { name: 'Play First Track' })).toBeVisible();
     await expect(page.getByText('No liked songs yet')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
 
-    // ViewTransitions navigation to /created keeps auth and loads created tracks
+    // ViewTransitions navigation to /created keeps auth and loads created tracks without extra /session fetches
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Created' }).click();
     await expect(page).toHaveURL('/created');
     await expect(page.getByRole('button', { name: 'Play First Track' })).toBeVisible();
     await expect(page.getByText('No created songs yet')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-smol-kid', USER_KEY_ID);
+    expect(sessionRequests).toEqual(['GET']);
+  });
+
+  test('returning to a visible tab refreshes only when the auth epoch changes', async ({ page, context }) => {
+    await context.addCookies([
+      { name: 'smol_token', httpOnly: true, value: validSmolJwt(), url: FRONTEND_URL },
+    ]);
+    const sessionResponse = page.waitForResponse(`${API_URL}/session`);
+    await page.goto('/liked');
+    await sessionResponse;
+    await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
+
+    await context.clearCookies({ name: 'smol_token' });
+    const showPage = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await showPage();
+    await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
+
+    await context.addCookies([{ name: 'smol_auth_epoch', value: 'peer-signout', url: FRONTEND_URL }]);
+    const refreshed = page.waitForResponse(`${API_URL}/session`);
+    await showPage();
+    await refreshed;
+    await expect(page.getByRole('heading', { name: 'Sign in to see liked songs' })).toBeVisible();
   });
 
   test('two-tab sign-out & cookie expiry reconcile userState on ViewTransition navigation', async ({
@@ -943,7 +945,7 @@ test.describe('Authentication and signed-in grids', () => {
     await tabA.setViewportSize({ width: 1280, height: 800 });
     await installPasskeyAuthSeam(tabA);
 
-    // 1. Tab A loads anonymous /liked (persisted TopBar starts with _cid=null), then signs in
+    // 1. Tab A loads anonymous /liked, then signs in
     await tabA.goto('/liked');
     await expect(tabA.getByRole('heading', { name: 'Sign in to see liked songs' })).toBeVisible();
     await tabA.locator('#main').getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -958,7 +960,9 @@ test.describe('Authentication and signed-in grids', () => {
     await expect(tabB.getByRole('button', { name: 'Open account menu' })).toBeVisible();
     await tabB.getByRole('button', { name: 'Open account menu' }).click();
     await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
-    await expect(tabB.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(tabB.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(tabB).toHaveURL('/');
+    await expect.poll(async () => (await context.cookies(FRONTEND_URL)).some((c) => c.name === 'smol_token')).toBe(false);
     await tabB.close();
 
     // 3. Report 49 P2-4: Tab A reconciles on the cross-tab sign-out itself (no
@@ -983,14 +987,10 @@ test.describe('Authentication and signed-in grids', () => {
     await expect(tabA.getByRole('button', { name: 'Play First Track' })).toBeVisible();
 
     await context.addCookies([
-      { name: 'smol_token', value: expiredSmolJwt(), url: FRONTEND_URL },
+      { name: 'smol_token', httpOnly: true, value: expiredSmolJwt(), url: FRONTEND_URL },
     ]);
 
-    // ViewTransition to /liked through a same-origin link that does not depend
-    // on the signed-in header: the shell may ALREADY have read the expired
-    // cookie and signed out (the header's deferred KALE-balance load
-    // re-validates the live session right before it reads), which removes
-    // the Primary nav's Liked link.
+    // The next ViewTransition uses the signed-out identity from SSR.
     await tabA.evaluate(() => {
       const a = document.createElement('a');
       a.href = '/liked';
@@ -1056,10 +1056,13 @@ test.describe('Authentication and signed-in grids', () => {
     await tabB.goto('/');
     await tabB.getByRole('button', { name: 'Open account menu' }).click();
     await tabB.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
-    await expect(tabB.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(tabB.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(tabB).toHaveURL('/');
+    await expect.poll(async () => (await context.cookies(FRONTEND_URL)).some((c) => c.name === 'smol_token')).toBe(false);
     await tabB.close();
 
-    // 4. Release the older signed-in /created SSR document to Tab A
+    // 4. After Tab A reconciles, release the older signed-in /created response.
+    await expect(tabA.locator('header').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     releaseCreatedSsr();
     await navClick;
 
@@ -1213,7 +1216,7 @@ test.describe('Authentication and signed-in grids', () => {
     });
 
     await context.addCookies([
-      { name: 'smol_token', value: validSmolJwt(), url: FRONTEND_URL },
+      { name: 'smol_token', httpOnly: true, value: validSmolJwt(), url: FRONTEND_URL },
     ]);
 
     await page.goto('/');
@@ -1247,7 +1250,7 @@ test.describe('Layout JWT exp validation, malformed percent-encoding, stale cook
     context,
   }) => {
     await context.addCookies([
-      { name: 'smol_token', value: validSmolJwt(), url: FRONTEND_URL },
+      { name: 'smol_token', httpOnly: true, value: validSmolJwt(), url: FRONTEND_URL },
     ]);
 
     const response = await page.goto('/liked');
@@ -1265,7 +1268,7 @@ test.describe('Layout JWT exp validation, malformed percent-encoding, stale cook
     context,
   }) => {
     await context.addCookies([
-      { name: 'smol_token', value: expiredSmolJwt(), url: FRONTEND_URL },
+      { name: 'smol_token', httpOnly: true, value: expiredSmolJwt(), url: FRONTEND_URL },
     ]);
 
     const response = await page.goto('/liked');
@@ -1293,7 +1296,7 @@ test.describe('Layout JWT exp validation, malformed percent-encoding, stale cook
       makeSmolJwt({ sub: USER_CONTRACT, key: USER_KEY_ID }),
     ]) {
       await context.addCookies([
-        { name: 'smol_token', value: badToken, url: FRONTEND_URL },
+        { name: 'smol_token', httpOnly: true, value: badToken, url: FRONTEND_URL },
       ]);
 
       const response = await page.goto('/liked');
@@ -1332,8 +1335,10 @@ test.describe('Layout JWT exp validation, malformed percent-encoding, stale cook
       expect(setCookies).not.toContain('Domain=.smol.xyz');
 
       const html = await response.text();
-      expect(html).toMatch(/TopBar\.svelte[^>]*props="[^"]*&quot;_cid&quot;:\[0,null\]/);
-      expect(html).toMatch(/TopBar\.svelte[^>]*props="[^"]*&quot;_kid&quot;:\[0,null\]/);
+      expect(html).toMatch(/<html\b[^>]*\bdata-smol-cid(?:=""|(?=\s|>))/);
+      expect(html).toMatch(/<html\b[^>]*\bdata-smol-kid(?:=""|(?=\s|>))/);
+      expect(html).not.toMatch(/data-smol-cid="[^"]+"/);
+      expect(html).not.toMatch(/data-smol-kid="[^"]+"/);
     }
   });
 

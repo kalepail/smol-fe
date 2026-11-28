@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { collectMixtapes, collectSongs } from './collect.mjs';
 import * as ownerMixtapes from './ownerMixtapes.mjs';
+import { parseSessionToken, readRawCookie } from '../../src/utils/sessionToken.ts';
 
 function crc32(buf) {
   let c = 0xffffffff;
@@ -185,6 +186,7 @@ const createdCatalogs = new Map([
   }],
 ]);
 const defaultCreated = { pageSize: 100, smols: [...tracks, ...createdPrivate] };
+const clearSessionCookie = 'smol_token=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly';
 
 function cookieSub(req) {
   const token = /(?:^|;\s*)smol_token=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -458,12 +460,30 @@ createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && path === '/session') {
+    const cookie = readRawCookie(req.headers.cookie, 'smol_token');
+    const session = parseSessionToken(cookie.value);
+    res.writeHead(200, {
+      ...headers,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'private, no-store',
+      ...(cookie.present && !session ? { 'Set-Cookie': clearSessionCookie } : {}),
+    }).end(JSON.stringify({
+      authenticated: Boolean(session),
+      contractId: session?.contractId ?? null,
+      keyId: session?.keyId ?? null,
+      username: null,
+    }));
+    return;
+  }
+
   if (req.method === 'POST' && path === '/login') {
     const raw = await readBody(req);
     const body = raw ? JSON.parse(raw) : {};
     const contractId = typeof body.contractId === 'string' && body.contractId ? body.contractId : 'CFIXTUREUSER0000000000000000000000000000000000000000000001';
     const keyId = typeof body.keyId === 'string' && body.keyId ? body.keyId : 'fixture-key-1';
     const jwt = makeFixtureJwt(contractId, keyId);
+    const create = body.type === 'create';
     loginCalls.push({
       body,
       origin: req.headers.origin ?? null,
@@ -471,9 +491,9 @@ createServer(async (req, res) => {
     });
     res.writeHead(200, {
       ...headers,
-      'Content-Type': 'text/plain',
-      'Set-Cookie': `smol_token=${jwt}; Path=/; SameSite=Lax`,
-    }).end(jwt);
+      'Content-Type': create ? 'application/json' : 'text/plain',
+      'Set-Cookie': `smol_token=${jwt}; Path=/; SameSite=Lax; HttpOnly`,
+    }).end(create ? JSON.stringify({ ok: true, contractId, keyId, username: body.username ?? null }) : jwt);
     return;
   }
 
@@ -481,7 +501,7 @@ createServer(async (req, res) => {
     logoutCalls += 1;
     res.writeHead(204, {
       ...headers,
-      'Set-Cookie': 'smol_token=; Path=/; Max-Age=0; SameSite=Lax',
+      'Set-Cookie': clearSessionCookie,
     }).end();
     return;
   }

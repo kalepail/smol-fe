@@ -41,6 +41,7 @@ for (const viewport of [
       await context.addCookies([
         {
           name: 'smol_token',
+          httpOnly: true,
           value: fakeSmolJwt(),
           url: 'http://127.0.0.1:4328',
         },
@@ -183,6 +184,7 @@ for (const viewport of [
       await context.addCookies([
         {
           name: 'smol_token',
+          httpOnly: true,
           value: fakeSmolJwt(),
           url: 'http://127.0.0.1:4328',
         },
@@ -441,6 +443,7 @@ for (const viewport of [
       await context.addCookies([
         {
           name: 'smol_token',
+          httpOnly: true,
           value: fakeSmolJwt(),
           url: 'http://127.0.0.1:4328',
         },
@@ -558,7 +561,7 @@ test.describe('FE-POST-1 create flow: visibility carry-over, optimistic details,
     request,
   }) => {
     await request.post(`${api}/__reset`);
-    await context.addCookies([{ name: 'smol_token', value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
     const publicSwitch = page.locator('#create-public');
     const radio = (provider: string) => page.locator(`input[type="radio"][name="provider"][value="${provider}"]`);
     const remixFrom = async (path: string, action = 'Remix prompt') => {

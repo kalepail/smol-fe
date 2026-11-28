@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger';
-import { syncUserAuthFromCookie, userState } from './user.svelte';
+import { userState } from './user.svelte';
 import { bumpLedgerSession } from '../utils/ledgerSession';
 import { createBalanceCore, READ_ABORTED, type BalanceState } from './balanceCore';
 
@@ -56,10 +56,7 @@ const core = createBalanceCore(balanceState, {
   },
   activeWallet: () => userState.contractId,
   onSessionChange: bumpLedgerSession,
-  validateSession: (address) => {
-    syncUserAuthFromCookie();
-    return userState.contractId === address;
-  },
+  validateSession: (address) => userState.contractId === address,
   onError: (error) => logger.error('balance', 'Failed to update KALE balance:', error),
   page: () => pageAttempt,
 });

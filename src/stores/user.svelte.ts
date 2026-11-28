@@ -1,38 +1,21 @@
-import { parseSessionToken, readRawCookie } from '../utils/sessionToken';
+import { readAuthEpochCookie } from '../services/api/authEvents.ts';
 
-export interface LiveSessionIdentity {
+interface SessionIdentity {
   contractId: string | null;
   keyId: string | null;
-  rawToken: string | null;
 }
 
-const EMPTY_SESSION: LiveSessionIdentity = { contractId: null, keyId: null, rawToken: null };
+const EMPTY_SESSION: SessionIdentity = { contractId: null, keyId: null };
 
-/**
- * Read the authoritative live client session from `document.cookie`.
- * While `smol_token` is script-readable (pre-httpOnly cutover), an absent,
- * malformed, or expired cookie ALWAYS resolves as signed out — never falling
- * back to older SSR HTML props or attributes from an in-flight navigation.
- */
-export function readLiveSessionCookie(): LiveSessionIdentity {
+export function readSsrSession(): SessionIdentity {
   if (typeof document === 'undefined') return EMPTY_SESSION;
-  try {
-    const cookieRead = readRawCookie(document.cookie, 'smol_token');
-    if (!cookieRead.present || cookieRead.malformedEncoding) return EMPTY_SESSION;
-    const session = parseSessionToken(cookieRead.value);
-    return session
-      ? { contractId: session.contractId, keyId: session.keyId, rawToken: cookieRead.value }
-      : EMPTY_SESSION;
-  } catch {
-    return EMPTY_SESSION;
-  }
+  const { smolCid, smolKid } = document.documentElement.dataset;
+  return smolCid && smolKid ? { contractId: smolCid, keyId: smolKid } : EMPTY_SESSION;
 }
-
-const initialSession = readLiveSessionCookie();
 
 /**
  * Session generation: bumped on EVERY auth identity change in this tab (login,
- * signup, logout, cross-tab switch picked up from the cookie), even a switch
+ * signup, logout, cross-tab switch), even a switch
  * back to the same wallet. Not reactive: it only stamps wallet action tickets.
  */
 let sessionGeneration = 0;
@@ -64,32 +47,61 @@ export const userState = $state<{
   keyId: string | null;
   walletConnected: boolean;
 }>({
-  contractId: initialSession.contractId,
-  keyId: initialSession.keyId,
+  ...readSsrSession(),
   walletConnected: false,
 });
 
-/**
- * Reconcile userState strictly against the live `document.cookie` smol_token.
- * Returns true if the active session changed or cleared.
- */
-export function syncUserAuthFromCookie(): boolean {
-  const next = readLiveSessionCookie();
-  const changed =
-    userState.contractId !== next.contractId || userState.keyId !== next.keyId;
+function reconcileSession({ contractId, keyId }: SessionIdentity): boolean {
+  if (userState.contractId === contractId && userState.keyId === keyId) return false;
+  if (contractId && keyId) setUserAuth(contractId, keyId);
+  else clearUserAuth();
+  return true;
+}
 
-  if (!changed) return false;
+export function syncUserAuthFromSsr(): boolean {
+  return reconcileSession(readSsrSession());
+}
 
-  if (!next.contractId || !next.keyId) {
-    clearUserAuth();
-    return true;
+let pendingRefresh: { epoch: string | null; promise: Promise<boolean> } | null = null;
+let initialSessionVerified = false;
+
+/** Run at most one background /session check per tab load (self-heals stale/rotated cookies). */
+export function verifyInitialSession(apiUrl: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (initialSessionVerified || !userState.contractId) return Promise.resolve(false);
+  if (typeof window !== 'undefined' && window.frameElement) return Promise.resolve(false);
+  initialSessionVerified = true;
+  return refreshSessionFromServer(apiUrl, fetchImpl);
+}
+
+export function refreshSessionFromServer(apiUrl: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const epoch = readAuthEpochCookie();
+  if (pendingRefresh) {
+    if (pendingRefresh.epoch === epoch) return pendingRefresh.promise;
+    // A transition during a read needs a fresh request with the new cookie.
+    return pendingRefresh.promise.then(() => refreshSessionFromServer(apiUrl, fetchImpl));
   }
 
-  sessionGeneration++;
-  userState.contractId = next.contractId;
-  userState.keyId = next.keyId;
-  userState.walletConnected = false;
-  return true;
+  const generation = sessionGeneration;
+  const promise = Promise.resolve().then(async () => {
+    const response = await fetchImpl(`${apiUrl}/session`, { credentials: 'include' });
+    if (response.status !== 200) return false;
+    const session = await response.json();
+    if (!session || generation !== sessionGeneration || epoch !== readAuthEpochCookie()) return false;
+
+    const { authenticated, contractId, keyId } = session;
+    if (authenticated === true && typeof contractId === 'string' && contractId && typeof keyId === 'string' && keyId) {
+      return reconcileSession({ contractId, keyId });
+    }
+    if (authenticated === false && contractId === null && keyId === null) {
+      return reconcileSession(EMPTY_SESSION);
+    }
+    return false;
+  }).catch(() => false).finally(() => {
+    pendingRefresh = null;
+  });
+
+  pendingRefresh = { epoch, promise };
+  return promise;
 }
 
 export function isAuthenticated(): boolean {
@@ -100,11 +112,14 @@ export function setUserAuth(contractId: string | null, keyId: string | null) {
   sessionGeneration++;
   userState.contractId = contractId;
   userState.keyId = keyId;
+  userState.walletConnected = false;
+  if (typeof document !== 'undefined') {
+    const { dataset } = document.documentElement;
+    dataset.smolCid = contractId ?? '';
+    dataset.smolKid = keyId ?? '';
+  }
 }
 
 export function clearUserAuth() {
-  sessionGeneration++;
-  userState.contractId = null;
-  userState.keyId = null;
-  userState.walletConnected = false;
+  setUserAuth(null, null);
 }

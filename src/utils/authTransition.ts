@@ -3,17 +3,12 @@
  *
  * Every interactive login / signup and every logout starts a new generation.
  * A passkey ceremony (or POST /login) that resolves after a newer one started
- * is stale: it must not commit user state or the session cookie, and a
+ * is stale: it must not commit user state, and a
  * logout's redirect home is skipped once a newer login has started.
- *
- * The session cookie is shared with other tabs; those only need to hear about
- * a transition (`notifyAuthTransition`) and re-read the cookie.
  */
 export class AuthGeneration {
   #current = 0;
-  /** The last session this tab committed: a token, `null` after logout, `undefined` if none yet. */
-  #committed: string | null | undefined = undefined;
-  #pendingLogout: Promise<unknown> = Promise.resolve();
+  #pendingRequest: Promise<void> = Promise.resolve();
 
   /** Start a login / signup: every older one becomes stale. */
   begin(): number {
@@ -24,37 +19,23 @@ export class AuthGeneration {
     return ticket === this.#current;
   }
 
-  /** A login / signup committed `token` as this tab's session. */
-  commit(token: string): void {
-    this.#committed = token;
+  trackRequest<T>(request: Promise<T>): Promise<T> {
+    this.#pendingRequest = request.then(() => undefined, () => undefined);
+    return request;
   }
 
   /**
-   * Start a logout: every in-flight login / signup becomes stale. `request`
-   * (POST /logout) is tracked so a later POST /login can wait for it, and its
-   * cookie deletion never lands after the newer login's cookie.
+   * Wait for any earlier cookie-changing request before sending logout.
+   * A later login also waits, so this tab's Set-Cookie responses land in order.
    */
-  signOut(request: () => Promise<unknown>): { ticket: number; done: Promise<void> } {
-    const ticket = ++this.#current;
-    this.#committed = null;
-    const done = Promise.resolve()
-      .then(request)
-      .then(
-        () => undefined,
-        () => undefined
-      );
-    this.#pendingLogout = done;
-    return { ticket, done };
+  signOut(request: (ticket: number) => Promise<unknown>): { ticket: number; done: Promise<void> } {
+    const ticket = this.begin();
+    this.trackRequest(this.#pendingRequest.then(() => request(ticket)));
+    return { ticket, done: this.#pendingRequest };
   }
 
-  /** Resolves once this tab's latest POST /logout has settled. */
-  logoutSettled(): Promise<unknown> {
-    return this.#pendingLogout;
-  }
-
-  /** The session a stale POST /login response must not replace (see `useAuthentication`). */
-  get committed(): string | null | undefined {
-    return this.#committed;
+  requestsSettled(): Promise<void> {
+    return this.#pendingRequest;
   }
 }
 
