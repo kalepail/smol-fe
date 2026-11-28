@@ -150,13 +150,10 @@ export async function submitMintBatch(params: {
 // ---------------------------------------------------------------------------
 
 /**
- * POST /mint/status (on in production via PUBLIC_MINT_STATUS=1). An API that
- * lacks it (400/404/405/501) marks it unsupported for this page, and the SAME
- * tick falls back to one batched chain read.
+ * POST /mint/status. An API that lacks it (400/404/405/501) marks it
+ * unsupported for this page, and the SAME tick falls back to one batched chain read.
  */
 let mintStatusUnsupported = false;
-const mintStatusEnabled = () =>
-  !mintStatusUnsupported && (import.meta.env.PUBLIC_MINT_STATUS === '1' || Boolean(e2eSeams()?.mintStatus));
 
 type MintTarget = { workflowIds: string[]; trackIds: string[] };
 
@@ -166,7 +163,7 @@ async function readMintStatus(
   signal: AbortSignal
 ): Promise<SettlementRead | null> {
   const workflowIds = targets.flatMap((t) => t.workflowIds);
-  if (!mintStatusEnabled()) return null;
+  if (mintStatusUnsupported) return null;
   if (workflowIds.length === 0) return new Map(); // nothing this poll may ask about
   try {
     const response = await fetch(`${import.meta.env.PUBLIC_API_URL}/mint/status`, {

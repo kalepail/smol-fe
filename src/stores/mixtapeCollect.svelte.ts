@@ -88,9 +88,8 @@ type SnapshotResult = {
   errors: number;
 };
 
-/** Optional server snapshot (Report 31 `POST /chain/snapshot`), else null. */
+/** Server snapshot (`POST /chain/snapshot`), falling back to batched ledger reads on null. */
 async function readServerSnapshot(mixtapeId: string, holder: string, signal?: AbortSignal): Promise<SnapshotResult | null> {
-  if (import.meta.env.PUBLIC_CHAIN_SNAPSHOT !== '1' && !e2eSeams()?.serverSnapshot) return null;
   // The POST is credentialed: the server answers for whichever wallet the
   // cookie names. Verify the active wallet before sending the request.
   if (!holderStillSignedIn(holder)) throw new SnapshotAbortedError();

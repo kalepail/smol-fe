@@ -225,9 +225,6 @@ test.describe('Mixtape snapshot sharing and navigation', () => {
 
   test('a snapshot for wallet B falls back to a ledger read for the signed-in wallet A', async ({ page, context }) => {
     await signIn(context, COLLECTOR);
-    await context.addInitScript(() => {
-      (window as unknown as { __smolCollectSeams: unknown }).__smolCollectSeams = { serverSnapshot: true };
-    });
     const stats = await installStellarMock(page, () => collectorScenario());
     let posts = 0;
     await page.route('http://127.0.0.1:4329/chain/snapshot', async (route) => {

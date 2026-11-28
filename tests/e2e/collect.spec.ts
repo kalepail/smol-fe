@@ -475,9 +475,6 @@ test.describe('Collect safety and recovery', () => {
 
   test('one server snapshot, zero SDK download; a track it omits resolves to "Couldn\'t check", never stuck loading', async ({ page, context }) => {
     await signIn(context);
-    await context.addInitScript(() => {
-      (window as unknown as { __smolCollectSeams: unknown }).__smolCollectSeams = { serverSnapshot: true };
-    });
     const sdkRequests: string[] = [];
     page.on('request', (req) => {
       if (/smolChainIdentity|stellar-sdk|stellar-base/.test(req.url())) sdkRequests.push(req.url());
@@ -622,7 +619,7 @@ test.describe('Collect safety and recovery', () => {
     });
   }
 
-  test('a confirming mint settles from the chain with the status flag off', async ({ page, context }) => {
+  test('a confirming mint without a workflow id settles from the chain without calling /mint/status', async ({ page, context }) => {
     const statusRequests: string[] = [];
     page.on('request', (req) => {
       if (new URL(req.url()).pathname === '/mint/status') statusRequests.push(req.url());

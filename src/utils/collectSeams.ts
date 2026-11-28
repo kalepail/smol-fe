@@ -33,10 +33,6 @@ export interface SwapSeamArgs {
 export interface CollectSeams {
   buy?: BoundarySeam;
   mint?: BoundarySeam;
-  /** Use POST /chain/snapshot as if PUBLIC_CHAIN_SNAPSHOT=1. */
-  serverSnapshot?: boolean;
-  /** Use POST /mint/status as if PUBLIC_MINT_STATUS=1. */
-  mintStatus?: boolean;
   /** Header KALE auto-load defer (ms), to hold the pending timer open in tests. */
   balanceDeferMs?: number;
   /**
