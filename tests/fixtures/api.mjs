@@ -258,6 +258,7 @@ const routes = new Map([
     video_path: '/video/v2/025d00727202437e4a2cba22ed3e0b9a5e39daaa09ed7fc550e6b0ff742f00eb/take-1.mp4',
   }],
   ['/025d00727202437e4a2cba22ed3e0b9a5e39daaa09ed7fc550e6b0ff742f00ec', { ...smol2Take, video_eligible: false }],
+  ['/025d00727202437e4a2cba22ed3e0b9a5e39daaa09ed7fc550e6b0ff742f00ed', { ...smolPrivate, d1: { ...smolPrivate.d1, Id: '025d00727202437e4a2cba22ed3e0b9a5e39daaa09ed7fc550e6b0ff742f00ed' } }],
   ['/smol-1take', smol1Take],
   ['/smol-fallback', smolFallback],
   ['/smol-failed', smolFailed],

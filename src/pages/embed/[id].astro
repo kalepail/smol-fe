@@ -5,6 +5,7 @@
  */
 import { serverApiFetchResult } from '../../services/api/ssr';
 import type { SmolDetailResponse } from '../../types/domain';
+import { isIndexableSong } from '../../utils/robots';
 import { songSafety } from '../../utils/songSafety';
 
 const { id } = Astro.params;
@@ -44,7 +45,8 @@ Astro.response.headers.set(
   'Content-Security-Policy',
   `default-src 'none'; img-src ${apiOrigin} 'self'; media-src ${apiOrigin}; connect-src ${apiOrigin}; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors *`
 );
-Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
+const robots = playable && isIndexableSong(data) ? 'noindex, follow' : 'noindex, nofollow';
+Astro.response.headers.set('X-Robots-Tag', robots);
 
 // Never leak titles of restricted or missing songs into <title>.
 const title = playable ? data!.kv_do?.lyrics?.title || data!.d1!.Title || 'SMOL Song' : 'SMOL';
@@ -59,7 +61,7 @@ const songHref = id && isSongId ? `${Astro.url.origin}/${id}` : Astro.url.origin
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex, follow" />
+    <meta name="robots" content={robots} />
     <link rel="canonical" href={songHref} />
     <title>{playable ? `${title} · SMOL` : 'SMOL'}</title>
     <style>

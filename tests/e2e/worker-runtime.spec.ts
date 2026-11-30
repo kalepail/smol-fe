@@ -156,14 +156,23 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
   expect(embedRes.headers()['content-security-policy']).toContain("default-src 'none'");
   expect(embedRes.headers()['content-security-policy']).toContain('frame-ancestors *');
   expect(embedRes.headers()['cache-control']).toBe('public, max-age=300');
-  expect(embedRes.headers()['x-robots-tag']).toContain('noindex');
+  expect(embedRes.headers()['x-robots-tag']).toBe('noindex, follow');
   const embedHtml = await embedRes.text();
+  expect(embedHtml).toContain('<meta name="robots" content="noindex, follow"');
   expect(embedHtml).toContain('<audio id="audio"');
   expect(embedHtml).not.toContain('twitter:card');
 
+  const privateEmbed = await request.get('/embed/025d00727202437e4a2cba22ed3e0b9a5e39daaa09ed7fc550e6b0ff742f00ed');
+  expect(privateEmbed.status()).toBe(200);
+  expect(privateEmbed.headers()['x-robots-tag']).toBe('noindex, nofollow');
+  expect(await privateEmbed.text()).toContain('<meta name="robots" content="noindex, nofollow"');
+
   const missingEmbed = await request.get(`/embed/${'f'.repeat(64)}`);
   expect(missingEmbed.status()).toBe(404);
-  expect(await missingEmbed.text()).toContain('<title>SMOL</title>');
+  expect(missingEmbed.headers()['x-robots-tag']).toBe('noindex, nofollow');
+  const missingHtml = await missingEmbed.text();
+  expect(missingHtml).toContain('<title>SMOL</title>');
+  expect(missingHtml).toContain('<meta name="robots" content="noindex, nofollow"');
 });
 
 test('a malformed smol_token gets 200, private no-store, and a deletion Set-Cookie', async ({ request }) => {
