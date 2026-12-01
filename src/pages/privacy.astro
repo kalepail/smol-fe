@@ -36,9 +36,10 @@ const LAST_UPDATED = 'December 1, 2026';
             required. Passkey private keys and biometrics never leave your device.
           </li>
           <li>
-            <strong class="font-medium text-ink-1">No ad trackers:</strong> SMOL uses one essential session cookie
-            (<code class="font-mono text-xs text-ink-1">smol_token</code>) and lightweight browser storage for drafts and
-            UI preferences—no third-party advertising or behavioral tracking cookies.
+            <strong class="font-medium text-ink-1">No ad trackers:</strong> SMOL uses essential session cookies
+            (<code class="font-mono text-xs text-ink-1">smol_token</code> and{' '}
+            <code class="font-mono text-xs text-ink-1">smol_auth_epoch</code>) and lightweight browser storage for drafts
+            and UI preferences—no third-party advertising or behavioral tracking cookies.
           </li>
           <li>
             <strong class="font-medium text-ink-1">Public by design:</strong> Public songs, mixtapes, and all Stellar
@@ -83,13 +84,14 @@ const LAST_UPDATED = 'December 1, 2026';
           <h2 class="text-lg font-semibold text-ink-1">2. Cookies &amp; Local Storage</h2>
           <ul class="list-disc space-y-2 pl-5">
             <li>
-              <strong class="font-medium text-ink-1">Essential session cookie:</strong> When you sign in, SMOL sets an{' '}
+              <strong class="font-medium text-ink-1">Essential session cookies:</strong> When you sign in, SMOL sets an{' '}
               <code class="font-mono text-xs text-ink-1">HttpOnly</code>,{' '}
               <code class="font-mono text-xs text-ink-1">Secure</code>,{' '}
               <code class="font-mono text-xs text-ink-1">SameSite=Lax</code> cookie
               (<code class="font-mono text-xs text-ink-1">smol_token</code>) scoped to{' '}
-              <code class="font-mono text-xs text-ink-1">.smol.xyz</code> to keep your session active. Signing out clears
-              it.
+              <code class="font-mono text-xs text-ink-1">.smol.xyz</code> to keep your session active, alongside a
+              lightweight <code class="font-mono text-xs text-ink-1">smol_auth_epoch</code> cookie used to keep sign-in
+              and sign-out state synchronized across tabs. Signing out clears your session.
             </li>
             <li>
               <strong class="font-medium text-ink-1">Browser local storage:</strong> Used strictly on your device to save
@@ -141,7 +143,9 @@ const LAST_UPDATED = 'December 1, 2026';
             </li>
           </ul>
           <p>
-            We do not sell your personal information.
+            Third-party generation providers process submitted prompts and generated outputs under their own terms and
+            privacy policies, which may include retaining anonymized outputs for service improvement. We do not sell your
+            personal information.
           </p>
         </section>
 
