@@ -147,5 +147,32 @@
         </Button>
       </form>
     {/if}
+
+    <nav aria-label="Legal" class="flex flex-wrap items-center justify-center gap-x-2 border-t border-line pt-2 text-xs text-ink-3">
+      <a
+        href="/terms"
+        onclick={closeAuthSheet}
+        class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-ink-2 transition-colors hover:text-ink-1"
+      >
+        Terms
+      </a>
+      <span aria-hidden="true">·</span>
+      <a
+        href="/privacy"
+        onclick={closeAuthSheet}
+        class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-ink-2 transition-colors hover:text-ink-1"
+      >
+        Privacy
+      </a>
+      <span aria-hidden="true">·</span>
+      <a
+        href="https://creativecommons.org/licenses/by/4.0/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-ink-2 transition-colors hover:text-ink-1"
+      >
+        CC BY 4.0
+      </a>
+    </nav>
   </div>
 </Sheet>

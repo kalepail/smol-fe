@@ -1,0 +1,239 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const LAST_UPDATED = 'December 1, 2026';
+---
+
+<Layout
+  title="Terms of Service"
+  description="SMOL Terms of Service, CC BY 4.0 licensing for public tracks, upstream AI generator terms, and self-custodial wallet disclosures."
+>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-3xl">
+      <header class="border-b border-line pb-6">
+        <p class="text-xs font-medium uppercase tracking-wider text-accent">Legal</p>
+        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">
+          Terms of Service
+        </h1>
+        <p class="mt-2 text-sm text-ink-2">
+          Last updated {LAST_UPDATED}
+          <span class="mx-2 text-ink-3" aria-hidden="true">·</span>
+          <a
+            href="/privacy"
+            class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+          >Privacy Policy</a>
+        </p>
+      </header>
+
+      <section
+        aria-label="Plain-English summary"
+        class="mt-6 rounded-[var(--radius-control)] bg-surface-1 p-5 ring-1 ring-inset ring-line"
+      >
+        <h2 class="text-sm font-semibold text-ink-1">The short version</h2>
+        <ul class="mt-3 space-y-2 text-sm leading-relaxed text-ink-2">
+          <li>
+            <strong class="font-medium text-ink-1">Open licensing (CC BY 4.0):</strong> Public songs, cover art, and
+            publicly shared lyrics on SMOL are available under{' '}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >Creative Commons Attribution 4.0 (CC BY 4.0)</a>{' '}
+            — anyone can share, remix, and use them commercially as long as they credit the creator and SMOL, subject to
+            the upstream generator terms below.
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">Generator caveats:</strong> Public tracks are offered under CC BY 4.0
+            to the extent of SMOL's rights, but tracks generated with third-party engines remain subject to those
+            providers' terms (for example, ElevenLabs Music Terms can restrict film, TV, broadcast radio, and Studio
+            Games).
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">Self-custodial wallets:</strong> Accounts are passkey smart wallets on
+            Stellar. SMOL does not hold your private keys and cannot recover a lost passkey or reverse blockchain
+            transactions.
+          </li>
+        </ul>
+      </section>
+
+      <div class="mt-8 space-y-8 text-sm leading-relaxed text-ink-2">
+        <section id="overview" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">1. Using SMOL</h2>
+          <p>
+            SMOL (<span class="text-ink-1">smol.xyz</span>) is an experimental platform for generating AI music and cover
+            art, curating mixtapes, and minting or trading song collectibles on the Stellar network. By accessing or using
+            SMOL, you agree to these Terms of Service and our{' '}
+            <a
+              href="/privacy"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >Privacy Policy</a>.
+          </p>
+          <p>
+            You must be old enough to form a binding agreement in your jurisdiction (and at least 13 years old, or the
+            minimum age of digital consent where you live) to create an account or submit content.
+          </p>
+        </section>
+
+        <section id="wallets" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">2. Passkey Accounts &amp; Self-Custody</h2>
+          <p>
+            Signing up on SMOL creates a self-custodial Stellar smart-account wallet controlled by your WebAuthn passkey.
+            Your passkey private key stays on your device or password manager; SMOL never sees or stores it.
+          </p>
+          <p>
+            Because SMOL is non-custodial,{' '}
+            <strong class="font-medium text-ink-1">we cannot recover a lost passkey, reset your wallet, or move tokens on
+            your behalf</strong>. Back up your passkeys using your device or password manager's sync/backup features before
+            holding on-chain assets.
+          </p>
+        </section>
+
+        <section id="licensing" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">3. Content Ownership &amp; CC BY 4.0 License</h2>
+          <p>
+            SMOL does not claim ownership or royalties over the songs you generate on free or paid accounts.
+          </p>
+          <p>
+            <strong class="font-medium text-ink-1">Public works (CC BY 4.0):</strong> To the extent SMOL holds rights in
+            publicly listed songs, cover art, or generated lyrics—and for any original prompts, lyrics, titles, or mixtape
+            descriptions you choose to publish publicly on SMOL—those public works are licensed to everyone under the{' '}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >Creative Commons Attribution 4.0 International License (CC BY 4.0)</a>, subject to the upstream generator
+            terms in Section 4.
+          </p>
+          <p>
+            Under CC BY 4.0, anyone may copy, distribute, perform, stream, remix, transform, and use a public work for any
+            purpose—including commercial use—provided they give appropriate attribution:
+          </p>
+          <ul class="list-disc space-y-1.5 pl-5">
+            <li>Credit the creator's SMOL username (or artist address) and track title,</li>
+            <li>Include a link back to the song page on <span class="text-ink-1">smol.xyz</span> and a link to CC BY 4.0, and</li>
+            <li>Indicate if the work was modified or remixed.</li>
+          </ul>
+          <p>
+            <strong class="font-medium text-ink-1">Private songs:</strong> If you mark a song Private, it is kept out of
+            public feeds and search and is not licensed to the general public under CC BY 4.0 unless and until you switch
+            it to Public. You may still use your own private tracks subject to Section 4.
+          </p>
+          <p>
+            <strong class="font-medium text-ink-1">Your inputs &amp; original lyrics:</strong> You retain ownership of any
+            original lyrics or text you write. By submitting prompts or lyrics to SMOL, you grant SMOL the non-exclusive,
+            worldwide, royalty-free right to process, store, transmit to our generation providers, and display them as
+            needed to run the service—and, when you publish a song publicly, you agree to license your original
+            contribution under CC BY 4.0. You represent that you own or have permission to submit any lyrics or text you
+            provide.
+          </p>
+        </section>
+
+        <section id="generators" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">4. Upstream AI Generators &amp; Commercial Use Caveats</h2>
+          <p>
+            SMOL generates audio and artwork using third-party AI models. SMOL can only pass along rights permitted by the
+            underlying provider that generated a given track, so commercial scope depends on which engine created it:
+          </p>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="rounded-[var(--radius-control)] bg-surface-1 p-4 ring-1 ring-inset ring-line">
+              <h3 class="text-sm font-semibold text-ink-1">Classic (2-take)</h3>
+              <p class="mt-2 text-xs leading-relaxed text-ink-2">
+                SMOL claims no ownership or royalties over Classic tracks. Public Classic tracks are offered under CC BY
+                4.0 to the extent of SMOL's rights, subject to applicable law and any underlying model provider terms.
+              </p>
+            </div>
+            <div class="rounded-[var(--radius-control)] bg-surface-1 p-4 ring-1 ring-inset ring-line">
+              <h3 class="text-sm font-semibold text-ink-1">ElevenLabs (1-take / fallback)</h3>
+              <p class="mt-2 text-xs leading-relaxed text-ink-2">
+                Generated using ElevenLabs and subject to the{' '}
+                <a
+                  href="https://elevenlabs.io/music-terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+                >ElevenLabs Music Terms</a>.
+                Depending on the applicable terms, certain uses—including{' '}
+                <strong class="font-medium text-ink-1">film, TV, broadcast radio, Studio Games</strong>, and third-party
+                stock music library redistribution—may be restricted or excluded. You are responsible for confirming your
+                use complies with ElevenLabs' terms.
+              </p>
+            </div>
+          </div>
+
+          <p>
+            <strong class="font-medium text-ink-1">Older tracks &amp; AI copyrightability:</strong> Tracks generated on
+            earlier retired generators may be subject to different upstream terms. Additionally, purely AI-generated audio
+            and imagery may not qualify for copyright registration or exclusive rights under applicable law (including
+            U.S. Copyright Office guidance), beyond any original human-authored lyrics. You are responsible for confirming
+            that your intended commercial or broadcast use complies with applicable law and third-party platform rules.
+          </p>
+        </section>
+
+        <section id="onchain" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">5. On-Chain Minting, Tokens &amp; KALE</h2>
+          <p>
+            Minting a song token, swapping on liquidity pools, or transferring KALE executes smart-contract transactions
+            on the public Stellar mainnet. On-chain transactions are irreversible and publicly visible.
+          </p>
+          <p>
+            Song tokens and KALE are experimental digital assets. Nothing on SMOL is financial, investment, tax, or legal
+            advice, and tokens carry no promise of value, liquidity, or revenue rights. Minting or holding a song token
+            does not grant exclusive copyright ownership over the underlying song.
+          </p>
+        </section>
+
+        <section id="acceptable-use" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">6. Acceptable Use, Quotas &amp; Moderation</h2>
+          <p>You agree not to use SMOL to:</p>
+          <ul class="list-disc space-y-1.5 pl-5">
+            <li>Submit copyrighted lyrics, audio, or trademarks you do not have the right to use;</li>
+            <li>Impersonate real people or create unauthorized voice clones;</li>
+            <li>Generate unlawful, hateful, harassing, sexually explicit, or abusive content;</li>
+            <li>Bypass daily generation quotas, abuse rate limits, or disrupt the service; or</li>
+            <li>Bulk-scrape or compile SMOL's catalog to operate a competing platform.</li>
+          </ul>
+          <p>
+            SMOL enforces automated content moderation and daily per-user and global generation limits, and may restrict
+            visibility, delist, or remove off-chain songs or mixtapes that violate these Terms.
+          </p>
+        </section>
+
+        <section id="disclaimers" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">7. Disclaimers &amp; Limitation of Liability</h2>
+          <p>
+            SMOL is provided <strong class="font-medium text-ink-1">"as is"</strong> and{' '}
+            <strong class="font-medium text-ink-1">"as available"</strong> without warranties of any kind, whether
+            express or implied—including warranties of merchantability, fitness for a particular purpose, uniqueness of
+            AI-generated outputs, uptime, or non-infringement. SMOL does not provide legal indemnification for your use of
+            generated songs or cover art.
+          </p>
+          <p>
+            To the fullest extent permitted by law, SMOL and its maintainers are not liable for any indirect, incidental,
+            special, consequential, or punitive damages, or for lost profits, lost tokens, or lost passkeys arising from
+            your use of the service.
+          </p>
+        </section>
+
+        <section id="changes-contact" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">8. Changes &amp; Contact</h2>
+          <p>
+            We may update these Terms as SMOL evolves. When we do, we will update the "Last updated" date at the top of
+            this page. Continued use of SMOL after changes take effect means you accept the revised Terms.
+          </p>
+          <p>
+            Questions about licensing, content removal, or these Terms? Reach out via our{' '}
+            <a
+              href="https://github.com/kalepail/smol-fe/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >GitHub repository</a>.
+          </p>
+        </section>
+      </div>
+    </div>
+  </article>
+</Layout>

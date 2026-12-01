@@ -1,0 +1,202 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const LAST_UPDATED = 'December 1, 2026';
+---
+
+<Layout
+  title="Privacy Policy"
+  description="How SMOL handles passkey accounts, prompts, generated songs, cookies, Cloudflare infrastructure, and public Stellar blockchain data."
+>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-3xl">
+      <header class="border-b border-line pb-6">
+        <p class="text-xs font-medium uppercase tracking-wider text-accent">Legal</p>
+        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">
+          Privacy Policy
+        </h1>
+        <p class="mt-2 text-sm text-ink-2">
+          Last updated {LAST_UPDATED}
+          <span class="mx-2 text-ink-3" aria-hidden="true">·</span>
+          <a
+            href="/terms"
+            class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+          >Terms of Service</a>
+        </p>
+      </header>
+
+      <section
+        aria-label="Plain-English summary"
+        class="mt-6 rounded-[var(--radius-control)] bg-surface-1 p-5 ring-1 ring-inset ring-line"
+      >
+        <h2 class="text-sm font-semibold text-ink-1">The short version</h2>
+        <ul class="mt-3 space-y-2 text-sm leading-relaxed text-ink-2">
+          <li>
+            <strong class="font-medium text-ink-1">Minimal account data:</strong> No email, password, or phone number is
+            required. Passkey private keys and biometrics never leave your device.
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">No ad trackers:</strong> SMOL uses one essential session cookie
+            (<code class="font-mono text-xs text-ink-1">smol_token</code>) and lightweight browser storage for drafts and
+            UI preferences—no third-party advertising or behavioral tracking cookies.
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">Public by design:</strong> Public songs, mixtapes, and all Stellar
+            blockchain transactions are public; on-chain records cannot be edited or deleted.
+          </li>
+        </ul>
+      </section>
+
+      <div class="mt-8 space-y-8 text-sm leading-relaxed text-ink-2">
+        <section id="what-we-collect" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">1. Information We Collect</h2>
+          <p>
+            SMOL (<span class="text-ink-1">smol.xyz</span>) collects only the information needed to authenticate passkey
+            accounts, generate and stream songs, enforce abuse limits, and relay Stellar transactions:
+          </p>
+          <ul class="list-disc space-y-2 pl-5">
+            <li>
+              <strong class="font-medium text-ink-1">Account &amp; passkey identifiers:</strong> Your chosen display
+              username, your Stellar smart-account contract address, and the WebAuthn passkey credential ID and public key
+              used to verify sign-ins. We do not collect email addresses, passwords, or biometric data.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Content &amp; library activity:</strong> Song prompts, custom or
+              generated lyrics, titles, style tags, visibility settings (Public or Private), generated audio and cover
+              art, likes, and mixtapes.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Public blockchain data:</strong> Wallet contract deployments, song
+              token mints, AMM trades, and KALE transfers are broadcast to the Stellar mainnet and become part of a
+              permanent, public ledger.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Network &amp; anti-abuse signals:</strong> Standard HTTP request
+              metadata (including IP address and user-agent) is processed at the Cloudflare edge for routing, DDoS
+              protection, rate limiting, and short-lived play-count deduplication. On-chain transaction relays also run
+              Cloudflare Turnstile bot verification.
+            </li>
+          </ul>
+        </section>
+
+        <section id="cookies" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">2. Cookies &amp; Local Storage</h2>
+          <ul class="list-disc space-y-2 pl-5">
+            <li>
+              <strong class="font-medium text-ink-1">Essential session cookie:</strong> When you sign in, SMOL sets an{' '}
+              <code class="font-mono text-xs text-ink-1">HttpOnly</code>,{' '}
+              <code class="font-mono text-xs text-ink-1">Secure</code>,{' '}
+              <code class="font-mono text-xs text-ink-1">SameSite=Lax</code> cookie
+              (<code class="font-mono text-xs text-ink-1">smol_token</code>) scoped to{' '}
+              <code class="font-mono text-xs text-ink-1">.smol.xyz</code> to keep your session active. Signing out clears
+              it.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Browser local storage:</strong> Used strictly on your device to save
+              UI state such as your preferred generator engine and unsaved mixtape drafts.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">No ad tracking:</strong> We do not load third-party ad networks,
+              cross-site tracking pixels, or behavioral analytics cookies.
+            </li>
+          </ul>
+        </section>
+
+        <section id="how-we-use" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">3. How We Use Information</h2>
+          <ul class="list-disc space-y-1.5 pl-5">
+            <li>Verify WebAuthn passkey authentication and manage signed-in sessions;</li>
+            <li>Generate lyrics, music tracks, and pixel cover art from your prompts;</li>
+            <li>Run automated content-safety moderation and enforce daily generation quotas;</li>
+            <li>Host, stream, and index public songs, artist pages, playlists, and mixtapes; and</li>
+            <li>Build, relay, and display status for Stellar mainnet transactions you sign.</li>
+          </ul>
+        </section>
+
+        <section id="third-parties" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">4. Third-Party Service Providers</h2>
+          <p>
+            To deliver SMOL, specific pieces of data are sent to the third-party services that power generation, hosting,
+            and on-chain execution:
+          </p>
+          <ul class="list-disc space-y-2 pl-5">
+            <li>
+              <strong class="font-medium text-ink-1">Cloudflare:</strong> Edge hosting, Workers, D1 database, R2 media
+              storage, KV, Durable Objects, Workers AI (intent/lyrics/cover-prompt distillation, safety checks, search),
+              AI Gateway (with payload logging disabled for ElevenLabs), and Turnstile bot verification.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Music generation providers:</strong> Your song prompt, lyrics, and
+              style tags are sent to third-party AI music generation providers (including ElevenLabs when selected or used
+              as fallback) to synthesize audio.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Cover art generation providers:</strong> A distilled visual
+              description derived from your song prompt is sent to third-party AI image generation providers to render
+              cover art.
+            </li>
+            <li>
+              <strong class="font-medium text-ink-1">Stellar network &amp; relayer:</strong> Signed transactions and
+              public contract reads are sent to Stellar RPC nodes and our fee-sponsoring transaction relayer.
+            </li>
+          </ul>
+          <p>
+            We do not sell your personal information.
+          </p>
+        </section>
+
+        <section id="visibility" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">5. Public vs. Private Content</h2>
+          <p>
+            Public songs, their cover art, lyrics, creator usernames/addresses, and public mixtapes are visible to anyone
+            on the internet and indexed for search.
+          </p>
+          <p>
+            Private songs are excluded from public feeds, SMOL search, and search-engine indexing
+            (<code class="font-mono text-xs text-ink-1">noindex, nofollow</code>). Keep in mind that direct song or media
+            links you share with others can still be viewed by anyone who has the link.
+          </p>
+        </section>
+
+        <section id="retention" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">6. Retention, Deletion &amp; Your Choices</h2>
+          <p>
+            You can delete your off-chain songs and mixtapes directly in SMOL, sign out to remove your session cookie, and
+            clear local drafts anytime in your browser settings. Short-lived rate-limit and play-deduplication state
+            expires automatically.
+          </p>
+          <p>
+            Because blockchains are append-only, SMOL cannot modify or erase wallet addresses, mints, or transactions
+            already recorded on the Stellar mainnet.
+          </p>
+        </section>
+
+        <section id="children" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">7. Children's Privacy</h2>
+          <p>
+            SMOL is not directed to children under 13 (or the applicable age of digital consent in your jurisdiction), and
+            we do not knowingly collect personal information from children. If you believe a child has submitted content
+            to SMOL, please contact us so we can remove the off-chain records.
+          </p>
+        </section>
+
+        <section id="changes-contact" class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">8. Changes &amp; Contact</h2>
+          <p>
+            We may update this Privacy Policy as SMOL's features or providers change and will revise the "Last updated" date
+            at the top of this page.
+          </p>
+          <p>
+            For privacy questions or off-chain data removal requests, open an issue or reach out via our{' '}
+            <a
+              href="https://github.com/kalepail/smol-fe/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >GitHub repository</a>.
+          </p>
+        </section>
+      </div>
+    </div>
+  </article>
+</Layout>

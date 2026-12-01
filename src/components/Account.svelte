@@ -285,5 +285,23 @@
         {/if}
       </div>
     {/if}
+
+    <nav aria-label="Legal" class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-xs text-ink-3">
+      <span>Public works licensed under CC BY 4.0</span>
+      <div class="flex items-center gap-4">
+        <a
+          href="/terms"
+          class="focus-ring inline-flex min-h-11 items-center rounded text-ink-2 transition-colors hover:text-ink-1"
+        >
+          Terms
+        </a>
+        <a
+          href="/privacy"
+          class="focus-ring inline-flex min-h-11 items-center rounded text-ink-2 transition-colors hover:text-ink-1"
+        >
+          Privacy
+        </a>
+      </div>
+    </nav>
   </div>
 </section>
