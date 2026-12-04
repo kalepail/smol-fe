@@ -1,0 +1,28 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const title = 'Discover onchain art on Smol';
+const description = 'Looking for digital art? Explore Smol’s image-led gallery and listen to works that pair music with cover art.';
+const linkClass = 'focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1';
+---
+
+<Layout title={title} description={description}>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-2xl">
+      <h1 class="text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">{title}</h1>
+      <p class="mt-4 leading-relaxed text-ink-2">
+        Smol is an image-led gallery for exploring digital works that pair cover art and music,
+        including pieces published onchain. Browse by image or title and open a piece to listen.
+      </p>
+
+      <section class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold text-ink-1">What if I’m looking for an NFT art marketplace?</h2>
+        <p class="leading-relaxed text-ink-2">
+          An NFT art marketplace centers on transactions. If you’re still discovering what you like,
+          use Smol to explore individual pieces and share links to the ones that catch your ear.
+        </p>
+        <p><a class={linkClass} href="/">Explore the Smol gallery</a></p>
+      </section>
+    </div>
+  </article>
+</Layout>
