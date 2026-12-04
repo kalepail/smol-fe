@@ -9,6 +9,7 @@
     initialData?: SmolListResponse | null;
     emptyTitle?: string;
     emptyDescription?: string;
+    showShare?: boolean;
   }
 
   let {
@@ -18,7 +19,8 @@
     initialData = null,
     emptyTitle,
     emptyDescription,
+    showShare = false,
   }: Props = $props();
 </script>
 
-<SmolGrid {playlist} {endpoint} {heading} {initialData} {emptyTitle} {emptyDescription} />
+<SmolGrid {playlist} {endpoint} {heading} {initialData} {emptyTitle} {emptyDescription} {showShare} />

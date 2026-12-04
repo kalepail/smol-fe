@@ -1,5 +1,6 @@
 ---
 import Home from '../components/Home.svelte';
+import Button from '../components/ui/Button.svelte';
 import Layout from '../layouts/Layout.astro';
 
 const siteUrl = 'https://smol.xyz/';
@@ -25,7 +26,26 @@ const siteIdentity = {
 };
 ---
 
-<Layout title="SMOL">
+<Layout title="SMOL" description="Explore Smol, an image-led gallery where music meets cover art, including digital works published onchain.">
   <script slot="head" type="application/ld+json" set:html={JSON.stringify(siteIdentity)} />
-  <Home endpoint="" client:only="svelte" />
+  <header class="app-container pt-7 pb-2 sm:pt-9">
+    <div class="max-w-xl">
+      <h1 class="text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">Where cover art meets music</h1>
+      <p class="mt-2 max-w-md leading-relaxed text-ink-2">
+        Explore an image-led gallery of digital works, including art published onchain.
+      </p>
+      <Button href="#gallery" variant="primary" class="mt-4">Explore the gallery</Button>
+    </div>
+  </header>
+
+  <nav aria-label="About the Smol gallery" class="app-container flex flex-wrap gap-x-5 gap-y-2 border-b border-line pt-2 pb-4 text-sm text-ink-2">
+    <a class="focus-ring rounded underline underline-offset-4 hover:text-ink-1" href="/discover-independent-digital-art">Independent digital art</a>
+    <a class="focus-ring rounded underline underline-offset-4 hover:text-ink-1" href="/what-can-i-find-on-smol">What’s on Smol</a>
+    <a class="focus-ring rounded underline underline-offset-4 hover:text-ink-1" href="/nft-art-marketplace">Discover onchain art</a>
+    <a class="focus-ring rounded underline underline-offset-4 hover:text-ink-1" href="/for-artists">Smol for artists</a>
+  </nav>
+
+  <div id="gallery" tabindex="-1" class="scroll-mt-16">
+    <Home showShare client:only="svelte" />
+  </div>
 </Layout>

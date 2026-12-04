@@ -22,6 +22,7 @@
     initialData?: SmolListResponse | null;
     emptyTitle?: string;
     emptyDescription?: string;
+    showShare?: boolean;
     /** Active (trimmed) title filter, sent as `?q=` on every list page (owner `/created` only). */
     query?: string;
     /** Pending Created cards. `null` while the first snapshot is loading. */
@@ -40,6 +41,7 @@
     initialData = null,
     emptyTitle = 'No songs yet',
     emptyDescription = '',
+    showShare = false,
     query = '',
     pending = [],
     refreshKey = 0,
@@ -495,6 +497,7 @@
       {#each cards as smol (smol.Id)}
         <SmolCard
           {smol}
+          {showShare}
           likeDisabled={likesUnavailable}
           likeBusy={likesBusy}
           onPlay={() => playSmolQueue(results, smol, { wrap: true, album: playlist ?? undefined })}
