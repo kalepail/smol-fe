@@ -102,7 +102,8 @@
 
   const ownsQueue = $derived(player.queueId === id);
   const isPlaying = $derived(ownsQueue && (player.status === 'playing' || player.status === 'loading'));
-  const canPlay = $derived(player.ready && mixtapeTracks.some((track) => Boolean(track.Song_1)));
+  const playableCount = $derived(mixtapeTracks.filter((track) => Boolean(track.Song_1)).length);
+  const canPlay = $derived(player.ready && playableCount > 0);
 
   function startMixtape(index?: number) {
     const tracks = mixtapeTracks.map((track) => toTrack(track)).filter((track) => track !== null);
@@ -124,6 +125,16 @@
       return;
     }
     startMixtape();
+  }
+
+  function shuffleMixtape() {
+    const tracks = mixtapeTracks.map((track) => toTrack(track)).filter((track) => track !== null);
+    if (tracks.length === 0) return;
+    for (let i = tracks.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+    }
+    playQueue(tracks, 0, { id, album: mixtape?.title, wrap: true });
   }
 
   function handleKeyboard(event: KeyboardEvent) {
@@ -504,7 +515,7 @@
       <MixtapeHeader
         {mixtape}
         coverUrls={mixtape.coverUrls}
-        playback={{ isPlaying, canPlay, onToggle: togglePlayback }}
+        playback={{ isPlaying, canPlay, onToggle: togglePlayback, onShuffle: playableCount > 1 ? shuffleMixtape : undefined }}
         ownerBanner={isOwner && isHidden ? ownerBanner : undefined}
         ownerChip={isOwner && mixtape.visibility ? ownerChip : undefined}
         ownerActions={isOwner ? ownerActions : undefined}

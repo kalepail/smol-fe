@@ -20,7 +20,7 @@
   interface Props {
     mixtape: MixtapeDetail;
     coverUrls: (string | null)[];
-    playback: { isPlaying: boolean; canPlay: boolean; onToggle: () => void };
+    playback: { isPlaying: boolean; canPlay: boolean; onToggle: () => void; onShuffle?: () => void };
     ownerBanner?: Snippet;
     ownerChip?: Snippet;
     ownerActions?: Snippet;
@@ -28,6 +28,8 @@
   }
 
   let { mixtape, coverUrls, playback, ownerBanner, ownerChip, ownerActions, collectSlot }: Props = $props();
+
+  const leadCoverUrl = $derived(coverUrls.find((url): url is string => Boolean(url)) ?? null);
 
   let descriptionExpanded = $state(false);
   let descClamped = $state(false);
@@ -70,28 +72,42 @@
   }
 </script>
 
-<header class="flex flex-col gap-5">
+<header class="relative isolate flex flex-col gap-5">
+  {#if leadCoverUrl}
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute -inset-x-4 -top-6 -z-10 h-64 overflow-hidden opacity-25 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]"
+    >
+      <img
+        src={leadCoverUrl.includes('?') ? leadCoverUrl : `${leadCoverUrl}?scale=4`}
+        alt=""
+        class="h-full w-full scale-110 object-cover blur-3xl"
+      />
+    </div>
+  {/if}
+
   {@render ownerBanner?.()}
 
   <div
     class="grid grid-cols-1 gap-5 md:grid-cols-[224px_minmax(0,1fr)] md:items-end md:gap-7 lg:grid-cols-[224px_minmax(0,1fr)_340px]"
   >
-    <div class="mx-auto w-full max-w-[min(260px,30dvh)] md:mx-0 md:max-w-none">
+    <div class="mx-auto w-full max-w-[min(220px,30dvh)] md:mx-0 md:max-w-none">
       <MixtapeCollage {coverUrls} alt={mixtape.title} />
     </div>
 
-    <div class="flex min-w-0 flex-col gap-4">
-      <div class="space-y-1.5">
+    <div class="flex min-w-0 flex-col items-center gap-4 text-center md:items-start md:text-left">
+      <div class="flex flex-col items-center space-y-1.5 md:items-start">
         <h1 class="[overflow-wrap:anywhere] text-2xl font-semibold tracking-tight text-ink-1 sm:text-3xl lg:text-4xl">
           {mixtape.title}
         </h1>
-        <p class="tabular flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-2">
+        <p class="tabular flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-sm text-ink-2 md:justify-start">
           {#if mixtape.creator}
             <a
               href={`/artists/${encodeURIComponent(mixtape.creator)}`}
-              class="focus-ring rounded font-medium text-ink-1 hover:underline"
+              class="focus-ring inline-flex items-center gap-0.5 rounded font-medium text-accent hover:underline"
             >
-              {shortenAddress(mixtape.creator)}
+              <span>{shortenAddress(mixtape.creator)}</span>
+              <Icon name="chevron-right" size={13} />
             </a>
             <span aria-hidden="true">·</span>
           {/if}
@@ -113,7 +129,7 @@
               type="button"
               aria-expanded={descriptionExpanded}
               onclick={() => (descriptionExpanded = !descriptionExpanded)}
-              class="focus-ring -my-2 -ml-1 inline-flex min-h-11 items-center self-start rounded px-1 text-xs font-medium text-ink-1 hover:underline"
+              class="focus-ring -my-2 inline-flex min-h-11 items-center rounded px-1 text-xs font-medium text-ink-1 hover:underline md:-ml-1 md:self-start"
             >
               {descriptionExpanded ? 'Show less' : 'More'}
             </button>
@@ -121,16 +137,28 @@
         {/if}
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex w-full flex-wrap items-center justify-center gap-2 md:w-auto md:justify-start">
         <Button
           variant="primary"
           disabled={!playback.canPlay}
           onclick={playback.onToggle}
-          class="min-w-28 rounded-full px-6"
+          class="min-w-28 flex-1 rounded-full px-6 md:flex-none"
         >
           <Icon name={playback.isPlaying ? 'pause' : 'play'} size={18} />
           <span>{playback.isPlaying ? 'Pause' : 'Play'}</span>
         </Button>
+
+        {#if playback.onShuffle}
+          <Button
+            variant="secondary"
+            disabled={!playback.canPlay}
+            onclick={playback.onShuffle}
+            class="min-w-28 flex-1 rounded-full px-5 md:flex-none"
+          >
+            <Icon name="shuffle" size={17} />
+            <span>Shuffle</span>
+          </Button>
+        {/if}
 
         <IconButton label="Share mixtape" variant="surface" onclick={handleShare}>
           <Icon name="share" size={20} />

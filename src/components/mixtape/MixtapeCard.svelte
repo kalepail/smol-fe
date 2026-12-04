@@ -53,7 +53,7 @@
     </div>
 
     <div class={`min-w-0 space-y-0.5 ${owned && menuItems.length ? 'pr-1' : ''}`}>
-      <svelte:element this={`h${headingLevel}`} class="truncate text-[15px] font-medium leading-5 text-ink-1 group-hover:underline">
+      <svelte:element this={`h${headingLevel}`} class="line-clamp-2 text-[15px] font-medium leading-5 text-ink-1 group-hover:underline">
         {mixtape.title}
       </svelte:element>
       <p class="tabular truncate text-[13px] text-ink-2">
