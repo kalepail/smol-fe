@@ -1,0 +1,28 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const title = 'Smol for artists';
+const description = 'Explore how Smol pairs cover art and music in a public gallery of individual digital works you can listen to and share.';
+const linkClass = 'focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1';
+---
+
+<Layout title={title} description={description}>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-2xl">
+      <h1 class="text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">{title}</h1>
+      <p class="mt-4 leading-relaxed text-ink-2">
+        If you make digital art or music, explore how other works pair sound with cover art.
+        Smol gives each piece in its image-led gallery a page where people can see it and listen.
+      </p>
+
+      <section class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold text-ink-1">Share a piece that stays with you</h2>
+        <p class="leading-relaxed text-ink-2">
+          Open a piece in the gallery and share its page link so someone else can hear what you heard.
+          The gallery includes works published onchain.
+        </p>
+        <p><a class={linkClass} href="/">Explore the Smol gallery</a></p>
+      </section>
+    </div>
+  </article>
+</Layout>
