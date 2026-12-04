@@ -104,6 +104,7 @@ if (session.shouldDeleteCookie) {
 		<title transition:animate="fade">{pageTitle}</title>
 		{description && <meta name="description" content={description} />}
 		<link rel="canonical" href={Astro.url} />
+		<slot name="head" />
 
 		{/* Emit twitter:card before og:type so Discord's "last layout tag wins" rule picks og:type=video.other while X keeps player (Twitterbot) or summary_large_image. */}
 		<meta name="twitter:card" content={twitter_player_url ? 'player' : 'summary_large_image'} />
