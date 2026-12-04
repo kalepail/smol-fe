@@ -5,11 +5,11 @@ import {
   createAccountSession,
   notifyAuthTransition,
   observeAuthTransitions,
+  requestPasskeyChallenge,
   submitLogin,
   submitLogout,
 } from '../services/api/auth';
 import { e2eAuthSeams } from '../utils/authSeams';
-import { getWebAuthnRpId } from '../utils/rpId';
 import { beginWalletAuthTransition, completeInteractiveWallet, signOutWallet } from '../utils/wallet';
 import { AuthGeneration, type LoginOutcome } from '../utils/authTransition';
 
@@ -50,21 +50,26 @@ export function useAuthentication() {
    */
   async function login(): Promise<LoginOutcome> {
     const seam = e2eAuthSeams();
-    const rpId = getWebAuthnRpId();
     const ticket = auth.begin();
     // New wallet epoch: an on-demand restore still in flight for the previous
     // session can never bind (or be returned) once this connects.
     const walletTicket = beginWalletAuthTransition();
-    const passkeyKit = seam?.connectWallet ? null : await import('../utils/passkey-kit');
+    const [{ challengeId, challenge, rpId }, passkeyKit] = await Promise.all([
+      requestPasskeyChallenge(import.meta.env.PUBLIC_API_URL, 'signin'),
+      seam?.connectWallet ? null : import('../utils/passkey-kit'),
+    ]);
+    if (!auth.isCurrent(ticket)) return { committed: false };
+
     const { rawResponse, keyIdBase64, contractId } = passkeyKit
-      ? await passkeyKit.account.connectWallet({ rpId })
-      : await seam!.connectWallet!({ rpId });
+      ? await passkeyKit.account.connectWallet({ challenge, rpId })
+      : await seam!.connectWallet!({ challenge, rpId });
 
     await auth.requestsSettled();
     if (!auth.isCurrent(ticket)) return { committed: false };
 
     await auth.trackRequest(submitLogin(import.meta.env.PUBLIC_API_URL, {
       type: 'connect',
+      challengeId,
       keyId: keyIdBase64,
       contractId,
       response: rawResponse,
@@ -83,23 +88,28 @@ export function useAuthentication() {
     const transitionObserver = observeAuthTransitions();
     try {
       const seam = e2eAuthSeams();
-      const rpId = getWebAuthnRpId();
       const ticket = auth.begin();
       const walletTicket = beginWalletAuthTransition();
-      const passkeyKit = seam?.createWallet && seam?.send ? null : await import('../utils/passkey-kit');
+      const hasCompetingAuthEvent = () => !auth.isCurrent(ticket) || transitionObserver.hasCompetingTransition();
+      const [{ challengeId, challenge, rpId }, passkeyKit] = await Promise.all([
+        requestPasskeyChallenge(import.meta.env.PUBLIC_API_URL, 'signup'),
+        seam?.createWallet && seam?.send ? null : import('../utils/passkey-kit'),
+      ]);
+      if (hasCompetingAuthEvent()) return { committed: false };
+
       const { rawResponse, keyIdBase64, contractId, signedTx } = seam?.createWallet
-        ? await seam.createWallet('smol.xyz', `SMOL — ${username}`, { rpId })
-        : await passkeyKit!.account.createWallet('smol.xyz', `SMOL — ${username}`, { rpId });
+        ? await seam.createWallet('smol.xyz', `SMOL — ${username}`, { challenge, rpId })
+        : await passkeyKit!.account.createWallet('smol.xyz', `SMOL — ${username}`, { challenge, rpId });
 
       await auth.requestsSettled();
       return await createAccountSession({
         apiUrl: import.meta.env.PUBLIC_API_URL,
-        payload: { type: 'create', keyId: keyIdBase64, contractId, response: rawResponse, username },
+        payload: { type: 'create', challengeId, keyId: keyIdBase64, contractId, response: rawResponse, username },
         deployWallet: () => (seam?.send ? seam.send(signedTx) : passkeyKit!.send(signedTx)),
         fetchImpl: fetchSignup,
         // A newer transition in this tab, or one from another tab / sibling
         // origin, owns the session: keep it.
-        hasCompetingAuthEvent: () => !auth.isCurrent(ticket) || transitionObserver.hasCompetingTransition(),
+        hasCompetingAuthEvent,
         commitSession: () => {
           transitionObserver.close();
           setUserAuth(contractId, keyIdBase64);

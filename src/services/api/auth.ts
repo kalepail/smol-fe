@@ -18,6 +18,7 @@ export {
 
 export interface ConnectLoginPayload {
   type: 'connect';
+  challengeId: string;
   keyId: string;
   contractId: string;
   response: unknown;
@@ -25,6 +26,7 @@ export interface ConnectLoginPayload {
 
 export interface CreateLoginPayload {
   type: 'create';
+  challengeId: string;
   keyId: string;
   contractId: string;
   response: unknown;
@@ -33,26 +35,68 @@ export interface CreateLoginPayload {
 
 export type LoginPayload = ConnectLoginPayload | CreateLoginPayload;
 
+interface PasskeyChallenge {
+  challengeId: string;
+  challenge: string;
+  rpId: string;
+}
+
+export async function requestPasskeyChallenge(
+  apiUrl: string,
+  purpose: 'signin' | 'signup',
+  fetchImpl: typeof fetch = fetch,
+): Promise<PasskeyChallenge> {
+  try {
+    // The wallet address is discovered during the passkey ceremony.
+    const response = await fetchImpl(`${apiUrl}/auth/challenge`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose }),
+    });
+    if (response.ok) {
+      const result: Partial<PasskeyChallenge> | null = await response.json();
+      if (
+        typeof result?.challengeId === 'string' && result.challengeId &&
+        typeof result.challenge === 'string' && /^[A-Za-z0-9_-]{43}$/.test(result.challenge) &&
+        typeof result.rpId === 'string' && result.rpId
+      ) {
+        const { challengeId, challenge, rpId } = result;
+        return { challengeId, challenge, rpId };
+      }
+    }
+  } catch {
+    // Network failures and invalid JSON use the same message as failed responses.
+  }
+  throw new Error(purpose === 'signup'
+    ? 'Could not start account creation. Try again.'
+    : 'Could not start passkey sign-in. Try again.');
+}
+
 /** The API installs the session cookie on successful login. */
 export async function submitLogin(
   apiUrl: string,
   payload: LoginPayload,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const response = await fetchImpl(`${apiUrl}/login`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (response.ok) return;
-
   const fallback =
     payload.type === 'create' ? 'Account creation failed.' : 'Sign in failed.';
-  throw new Error((await response.text()) || fallback);
+  let message: string | undefined;
+  try {
+    const response = await fetchImpl(`${apiUrl}/login`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (response.ok) return;
+    if (response.status < 500 && response.headers.get('Content-Type')?.startsWith('text/plain')) {
+      message = (await response.text()).trim();
+    }
+  } catch {
+    // Fetch and response-body failures use the same sign-in or signup fallback.
+  }
+  throw new Error(message || fallback);
 }
 
 /**

@@ -37,13 +37,14 @@ const GOLDEN: Array<{ keyIdHex: string; keyIdBase64: string; contractId: string 
   },
 ];
 
-async function makeKit() {
+async function makeKit(webAuthn?: ConstructorParameters<typeof import('passkey-kit/src/kit').PasskeyKit>[0]['WebAuthn']) {
   const { PasskeyKit } = await import('passkey-kit/src/kit');
   const kit = new PasskeyKit({
     rpcUrl: 'https://rpc.invalid',
     networkPassphrase: Networks.PUBLIC,
     walletWasmHash: PUBLIC_WALLET_WASM_HASH,
     timeoutInSeconds: 30,
+    WebAuthn: webAuthn,
   });
   const probed: string[] = [];
   // Pretend every derived instance exists on-chain (no network in unit tests).
@@ -53,6 +54,31 @@ async function makeKit() {
   };
   return { kit, probed };
 }
+
+test('interactive wallet registration and authentication pass the issued bytes and RP ID to WebAuthn', async () => {
+  const registration = Buffer.alloc(32, 123).toString('base64url');
+  const authentication = Buffer.alloc(32, 241).toString('base64url');
+  const stopRegistration = new Error('stop after consuming registration options');
+  const stopAuthentication = new Error('stop after consuming authentication options');
+  const rpId = 'smol.xyz';
+  const { kit, probed } = await makeKit({
+    startRegistration: async ({ optionsJSON }) => {
+      assert.equal(optionsJSON.challenge, registration);
+      assert.equal(optionsJSON.rp.id, rpId);
+      throw stopRegistration;
+    },
+    startAuthentication: async ({ optionsJSON }) => {
+      assert.equal(optionsJSON.challenge, authentication);
+      assert.equal(optionsJSON.rpId, rpId);
+      throw stopAuthentication;
+    },
+  });
+
+  await assert.rejects(kit.createWallet('SMOL', 'Alice', { challenge: registration, rpId }), stopRegistration);
+  await assert.rejects(kit.connectWallet({ challenge: authentication, rpId }), stopAuthentication);
+  await assert.rejects(kit.connectWallet({ rpId }), /Missing passkey challenge/);
+  assert.deepEqual(probed, []);
+});
 
 test('browser passkey-kit subpath derives the same wallet ids as smol-workflow (base64url key id)', async () => {
   for (const g of GOLDEN) {

@@ -15,11 +15,11 @@ export interface AuthSeamCreateResult extends AuthSeamConnectResult {
 }
 
 export interface AuthSeams {
-  connectWallet?: (options?: { rpId?: string }) => Promise<AuthSeamConnectResult>;
+  connectWallet?: (options: { challenge: string; rpId: string }) => Promise<AuthSeamConnectResult>;
   createWallet?: (
     app: string,
     user: string,
-    options?: { rpId?: string },
+    options: { challenge: string; rpId: string },
   ) => Promise<AuthSeamCreateResult>;
   send?: (signedTx: unknown) => Promise<unknown>;
 }

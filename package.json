@@ -42,6 +42,9 @@
   "pnpm": {
     "overrides": {
       "@stellar/stellar-sdk": "^14.4.3"
+    },
+    "patchedDependencies": {
+      "passkey-kit@0.12.0": "patches/passkey-kit@0.12.0.patch"
     }
   },
   "packageManager": "pnpm@10.34.9"

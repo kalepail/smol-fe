@@ -1,0 +1,102 @@
+diff --git a/src/kit.ts b/src/kit.ts
+index b1086b814691f6eb5cab4fede01505450f08bf97..68cc670cc36a4c14cf2d57e6cbac66334c0b699d 100644
+--- a/src/kit.ts
++++ b/src/kit.ts
+@@ -58,7 +58,8 @@ export class PasskeyKit extends PasskeyBase {
+     public async createWallet(
+         app: string, 
+         user: string, 
+-        settings?: {
++        settings: {
++            challenge: string
+             rpId?: string
+             authenticatorSelection?: AuthenticatorSelectionCriteria
+         }
+@@ -109,16 +110,17 @@ export class PasskeyKit extends PasskeyBase {
+         }
+     }
+ 
+-    public async createKey(app: string, user: string, settings?: {
++    public async createKey(app: string, user: string, settings: {
++        challenge: string
+         rpId?: string
+         authenticatorSelection?: AuthenticatorSelectionCriteria
+     }) {
+         const now = new Date()
+         const displayName = `${user} — ${now.toLocaleString()}`
+-        const { rpId, authenticatorSelection = {
++        const { challenge, rpId, authenticatorSelection = {
+             residentKey: "preferred",
+             userVerification: "preferred",
+-        } } = settings || {}
++        } } = settings
+ 
+         // TODO discover the contract id before creating the key so we can use it in the key name
+         // TODO it's possible for the creation to fail in which case we've created a passkey but it's not onchain.
+@@ -127,7 +129,7 @@ export class PasskeyKit extends PasskeyBase {
+ 
+         const rawResponse = await this.WebAuthn.startRegistration({
+             optionsJSON: {
+-                challenge: base64url("stellaristhebetterblockchain"),
++                challenge,
+                 rp: {
+                     id: rpId,
+                     name: app,
+@@ -155,6 +157,7 @@ export class PasskeyKit extends PasskeyBase {
+     }
+ 
+     public async connectWallet(opts?: {
++        challenge?: string,
+         rpId?: string,
+         keyId?: string | Uint8Array,
+         getContractId?: (keyId: string) => Promise<string | undefined>,
+@@ -162,14 +165,15 @@ export class PasskeyKit extends PasskeyBase {
+         // Consider putting this somewhere else??
+         walletPublicKey?: string
+     }) {
+-        let { rpId, keyId, getContractId, walletPublicKey } = opts || {}
++        let { challenge, rpId, keyId, getContractId, walletPublicKey } = opts || {}
+         let keyIdBuffer: Buffer
+         let rawResponse: AuthenticationResponseJSON | undefined;
+ 
+         if (!keyId) {
++            if (!challenge) throw new Error('Missing passkey challenge')
+             rawResponse = await this.WebAuthn.startAuthentication({
+                 optionsJSON: {
+-                    challenge: base64url("stellaristhebetterblockchain"),
++                    challenge,
+                     rpId,
+                     userVerification: "preferred",
+                 }
+diff --git a/types/kit.d.ts b/types/kit.d.ts
+index a4307bec00932b1f364bdbbe8a0a7d902c23a18f..c1fefbada3dc48749c0af390ccc1b09a2c0b068d 100644
+--- a/types/kit.d.ts
++++ b/types/kit.d.ts
+@@ -27,7 +27,8 @@ export declare class PasskeyKit extends PasskeyBase {
+             startAuthentication: typeof startAuthentication;
+         };
+     });
+-    createWallet(app: string, user: string, settings?: {
++    createWallet(app: string, user: string, settings: {
++        challenge: string;
+         rpId?: string;
+         authenticatorSelection?: AuthenticatorSelectionCriteria;
+     }): Promise<{
+@@ -37,7 +38,8 @@ export declare class PasskeyKit extends PasskeyBase {
+         contractId: string;
+         signedTx: Tx;
+     }>;
+-    createKey(app: string, user: string, settings?: {
++    createKey(app: string, user: string, settings: {
++        challenge: string;
+         rpId?: string;
+         authenticatorSelection?: AuthenticatorSelectionCriteria;
+     }): Promise<{
+@@ -47,6 +49,7 @@ export declare class PasskeyKit extends PasskeyBase {
+         publicKey: Buffer<ArrayBufferLike>;
+     }>;
+     connectWallet(opts?: {
++        challenge?: string;
+         rpId?: string;
+         keyId?: string | Uint8Array;
+         getContractId?: (keyId: string) => Promise<string | undefined>;

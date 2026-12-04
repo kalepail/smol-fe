@@ -90,12 +90,12 @@ async function installPasskeyAuthSeam(
   await page.addInitScript(
     ({ cid, kid, failSendMessage, deferCreateWallet, deferSend }) => {
       (globalThis as unknown as { __smolAuthSeams?: unknown }).__smolAuthSeams = {
-        connectWallet: async () => ({
-          rawResponse: { id: kid, type: 'public-key' },
+        connectWallet: async ({ challenge, rpId }: { challenge: string; rpId: string }) => ({
+          rawResponse: { id: kid, type: 'public-key', challenge, rpId },
           keyIdBase64: kid,
           contractId: cid,
         }),
-        createWallet: async () => {
+        createWallet: async (_app: string, _user: string, { challenge, rpId }: { challenge: string; rpId: string }) => {
           if (deferCreateWallet) {
             (
               globalThis as unknown as { __smolCreateWalletStarted?: boolean }
@@ -112,7 +112,7 @@ async function installPasskeyAuthSeam(
             });
           }
           return {
-            rawResponse: { id: kid, type: 'public-key' },
+            rawResponse: { id: kid, type: 'public-key', challenge, rpId },
             keyIdBase64: kid,
             contractId: cid,
             signedTx: 'fixture-signed-xdr',
@@ -168,16 +168,24 @@ test.describe('Authentication and signed-in grids', () => {
     const sheet = page.locator('dialog[open]');
     await expect(sheet.getByRole('heading', { name: 'Sign in to SMOL' })).toBeVisible();
 
+    const challengeResponsePromise = page.waitForResponse(
+      (res) => res.url() === `${API_URL}/auth/challenge` && res.request().method() === 'POST',
+    );
     const loginResponsePromise = page.waitForResponse(
       (res) => res.url() === `${API_URL}/login` && res.request().method() === 'POST',
     );
     await sheet.getByRole('button', { name: 'Sign in with passkey' }).click();
+    const challengeResponse = await challengeResponsePromise;
+    expect(challengeResponse.request().postDataJSON()).toEqual({ purpose: 'signin' });
+    const { challengeId, challenge, rpId } = await challengeResponse.json();
     const loginResponse = await loginResponsePromise;
     expect(loginResponse.status()).toBe(200);
     expect(loginResponse.request().postDataJSON()).toMatchObject({
       type: 'connect',
+      challengeId,
       contractId: USER_CONTRACT,
       keyId: USER_KEY_ID,
+      response: { challenge, rpId },
     });
     expect(await loginResponse.headerValue('set-cookie')).toContain('smol_token=');
 
@@ -276,17 +284,25 @@ test.describe('Authentication and signed-in grids', () => {
     await sheet.getByText('Create account', { exact: true }).click();
     await sheet.getByLabel('Username').fill('smol-tester');
 
+    const challengeResponsePromise = page.waitForResponse(
+      (res) => res.url() === `${API_URL}/auth/challenge` && res.request().method() === 'POST',
+    );
     const loginResponsePromise = page.waitForResponse(
       (res) => res.url() === `${API_URL}/login` && res.request().method() === 'POST',
     );
     await sheet.getByRole('button', { name: 'Create account' }).click();
+    const challengeResponse = await challengeResponsePromise;
+    expect(challengeResponse.request().postDataJSON()).toEqual({ purpose: 'signup' });
+    const { challengeId, challenge, rpId } = await challengeResponse.json();
     const loginResponse = await loginResponsePromise;
     expect(loginResponse.status()).toBe(200);
     expect(loginResponse.request().postDataJSON()).toMatchObject({
       type: 'create',
+      challengeId,
       contractId: USER_CONTRACT,
       keyId: USER_KEY_ID,
       username: 'smol-tester',
+      response: { challenge, rpId },
     });
     expect(await loginResponse.headerValue('set-cookie')).toContain('HttpOnly');
     await page.waitForFunction(() => '__smolFinishDeferredSend' in globalThis);

@@ -19,6 +19,7 @@ import {
   observeAuthTransitions,
   readAuthEpochCookie,
   readAuthTransitionMarker,
+  requestPasskeyChallenge,
   subscribeAuthTransitions,
   submitLogin,
   submitLogout,
@@ -42,7 +43,48 @@ function makeJwt(payload: unknown, header: unknown = { alg: 'HS256', typ: 'JWT' 
 // 1. useAuthentication / submitLogin / createAccountSession
 // ---------------------------------------------------------------------------
 
-test('submitLogin sends credentials: include on connect POST /login', async () => {
+for (const purpose of ['signin', 'signup'] as const) {
+  test(`requestPasskeyChallenge requests a web ${purpose} challenge before the wallet is known`, async () => {
+    const issued = {
+      challengeId: '1366ff28-7182-4654-9bc8-c83385ea6a88',
+      challenge: Buffer.alloc(32, 123).toString('base64url'),
+      rpId: 'smol.xyz',
+    };
+    const result = await requestPasskeyChallenge('https://api.smol.xyz', purpose, async (url, init) => {
+      assert.equal(url, 'https://api.smol.xyz/auth/challenge');
+      assert.equal(init?.method, 'POST');
+      assert.equal(init?.credentials, 'omit');
+      assert.deepEqual(init?.headers, { 'Content-Type': 'application/json' });
+      assert.deepEqual(JSON.parse(String(init?.body)), { purpose });
+      return Response.json({ ...issued, expiresAt: new Date().toISOString() });
+    });
+    assert.deepEqual(result, issued);
+  });
+}
+
+test('requestPasskeyChallenge gives a clean fallback for HTTP, JSON, shape, and network failures', async () => {
+  const challenge = Buffer.alloc(32, 123).toString('base64url');
+  const failures: Array<typeof fetch> = [
+    async () => new Response('<!doctype html>upstream error', { status: 502 }),
+    async () => new Response('broken JSON'),
+    async () => Response.json({ challenge, rpId: 'smol.xyz' }),
+    async () => Response.json({ challengeId: 'id', challenge: challenge.slice(1) + '=', rpId: 'smol.xyz' }),
+    async () => Response.json({ challengeId: 'id', challenge, rpId: '' }),
+    async () => { throw new TypeError('Failed to fetch'); },
+  ];
+  for (const fakeFetch of failures) {
+    await assert.rejects(
+      requestPasskeyChallenge('https://api.smol.xyz', 'signin', fakeFetch),
+      { message: 'Could not start passkey sign-in. Try again.' },
+    );
+    await assert.rejects(
+      requestPasskeyChallenge('https://api.smol.xyz', 'signup', fakeFetch),
+      { message: 'Could not start account creation. Try again.' },
+    );
+  }
+});
+
+test('submitLogin sends the challenge ID and credentials on connect POST /login', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
@@ -53,6 +95,7 @@ test('submitLogin sends credentials: include on connect POST /login', async () =
     'https://api.smol.xyz',
     {
       type: 'connect',
+      challengeId: 'signin-id',
       keyId: 'key-123',
       contractId: 'CCONTRACT123',
       response: { id: 'key-123' },
@@ -67,13 +110,14 @@ test('submitLogin sends credentials: include on connect POST /login', async () =
   assert.deepEqual(calls[0].init?.headers, { 'Content-Type': 'application/json' });
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
     type: 'connect',
+    challengeId: 'signin-id',
     keyId: 'key-123',
     contractId: 'CCONTRACT123',
     response: { id: 'key-123' },
   });
 });
 
-test('submitLogin includes credentials on create and accepts a JSON response', async () => {
+test('submitLogin sends the challenge ID and credentials on create and accepts a JSON response', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
@@ -84,6 +128,7 @@ test('submitLogin includes credentials on create and accepts a JSON response', a
     'https://api.smol.xyz',
     {
       type: 'create',
+      challengeId: 'signup-id',
       keyId: 'key-456',
       contractId: 'CCONTRACT456',
       response: { id: 'key-456' },
@@ -98,6 +143,7 @@ test('submitLogin includes credentials on create and accepts a JSON response', a
   assert.equal(calls[0].init?.credentials, 'include');
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
     type: 'create',
+    challengeId: 'signup-id',
     keyId: 'key-456',
     contractId: 'CCONTRACT456',
     response: { id: 'key-456' },
@@ -121,6 +167,7 @@ test('submitLogout sends POST /logout with credentials: include', async () => {
 
 const createPayload = {
   type: 'create',
+  challengeId: 'signup-id',
   keyId: 'key-1',
   contractId: 'C1',
   response: { id: 'key-1' },
@@ -398,33 +445,29 @@ test('smol_auth_epoch alone does NOT trigger Layout private no-store or serverAp
 });
 
 test('submitLogin propagates server error text and uses distinct fallbacks', async () => {
+  const connectPayload = { type: 'connect', challengeId: 'signin-id', keyId: 'k', contractId: 'c', response: {} } as const;
   const serverErrFetch: typeof fetch = async () => new Response('Invalid passkey', { status: 401 });
   await assert.rejects(
-    submitLogin(
-      'https://api.smol.xyz',
-      { type: 'connect', keyId: 'k', contractId: 'c', response: {} },
-      serverErrFetch,
-    ),
+    submitLogin('https://api.smol.xyz', connectPayload, serverErrFetch),
     /Invalid passkey/,
   );
 
-  const emptyErrFetch: typeof fetch = async () => new Response('', { status: 500 });
-  await assert.rejects(
-    submitLogin(
-      'https://api.smol.xyz',
-      { type: 'connect', keyId: 'k', contractId: 'c', response: {} },
-      emptyErrFetch,
-    ),
-    /Sign in failed\./,
-  );
-  await assert.rejects(
-    submitLogin(
-      'https://api.smol.xyz',
-      { type: 'create', keyId: 'k', contractId: 'c', response: {}, username: 'bob' },
-      emptyErrFetch,
-    ),
-    /Account creation failed\./,
-  );
+  const failures: Array<typeof fetch> = [
+    async () => new Response('  ', { status: 400 }),
+    async () => Response.json({ error: 'upstream error' }, { status: 400 }),
+    async () => new Response('Internal Server Error', { status: 500 }),
+    async () => { throw new TypeError('Failed to fetch'); },
+  ];
+  for (const fakeFetch of failures) {
+    await assert.rejects(
+      submitLogin('https://api.smol.xyz', connectPayload, fakeFetch),
+      { message: 'Sign in failed.' },
+    );
+    await assert.rejects(
+      submitLogin('https://api.smol.xyz', createPayload, fakeFetch),
+      { message: 'Account creation failed.' },
+    );
+  }
 });
 
 // ---------------------------------------------------------------------------

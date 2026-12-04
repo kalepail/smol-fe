@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { collectMixtapes, collectSongs } from './collect.mjs';
@@ -353,6 +354,7 @@ let swapCalls = [];
 let publishCalls = [];
 let playBeacons = [];
 let loginCalls = [];
+const authChallenges = new Map();
 let loginTokenSeq = 0;
 let logoutCalls = 0;
 let failNextSsrMixtapes = false;
@@ -478,13 +480,36 @@ createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && path === '/auth/challenge') {
+    const { purpose } = JSON.parse(await readBody(req));
+    if (purpose !== 'signup' && purpose !== 'signin') {
+      res.writeHead(400, headers).end('Invalid passkey challenge purpose');
+      return;
+    }
+    const challengeId = randomUUID();
+    authChallenges.set(challengeId, purpose);
+    res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({
+        challengeId,
+        challenge: randomBytes(32).toString('base64url'),
+        rpId: 'smol.xyz',
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      }));
+    return;
+  }
+
   if (req.method === 'POST' && path === '/login') {
     const raw = await readBody(req);
     const body = raw ? JSON.parse(raw) : {};
+    const create = body.type === 'create';
+    if (authChallenges.get(body.challengeId) !== (create ? 'signup' : 'signin')) {
+      res.writeHead(400, { ...headers, 'Content-Type': 'text/plain' }).end('Invalid passkey challenge');
+      return;
+    }
+    authChallenges.delete(body.challengeId);
     const contractId = typeof body.contractId === 'string' && body.contractId ? body.contractId : 'CFIXTUREUSER0000000000000000000000000000000000000000000001';
     const keyId = typeof body.keyId === 'string' && body.keyId ? body.keyId : 'fixture-key-1';
     const jwt = makeFixtureJwt(contractId, keyId);
-    const create = body.type === 'create';
     loginCalls.push({
       body,
       origin: req.headers.origin ?? null,
