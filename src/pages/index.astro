@@ -1,8 +1,31 @@
 ---
 import Home from '../components/Home.svelte';
 import Layout from '../layouts/Layout.astro';
+
+const siteUrl = 'https://smol.xyz/';
+const organizationId = new URL('#organization', siteUrl).href;
+const siteIdentity = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': organizationId,
+      name: 'Smol',
+      url: siteUrl,
+    },
+    {
+      '@type': 'WebSite',
+      '@id': new URL('#website', siteUrl).href,
+      name: 'Smol',
+      url: siteUrl,
+      description: 'An image-led gallery for discovering individual artworks published onchain.',
+      publisher: { '@id': organizationId },
+    },
+  ],
+};
 ---
 
 <Layout title="SMOL">
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify(siteIdentity)} />
   <Home endpoint="" client:only="svelte" />
 </Layout>
