@@ -60,8 +60,8 @@ export function useAuthentication() {
     ]);
     if (!auth.isCurrent(ticket)) return { committed: false };
 
-    const { rawResponse, keyIdBase64, contractId } = passkeyKit
-      ? await passkeyKit.account.connectWallet({ challenge, rpId })
+    const { rawResponse, keyIdBase64, contractId, walletConnected } = passkeyKit
+      ? await passkeyKit.account.connectWallet({ challenge, rpId, allowUndeployed: true })
       : await seam!.connectWallet!({ challenge, rpId });
 
     await auth.requestsSettled();
@@ -79,7 +79,9 @@ export function useAuthentication() {
     setUserAuth(contractId, keyIdBase64);
     // Bind the singleton to THIS login's wallet (verified); if a stale restore
     // overwrote it meanwhile, the next getConnectedAccount() re-connects it.
-    if (passkeyKit) completeInteractiveWallet(passkeyKit, walletTicket, contractId, keyIdBase64);
+    if (passkeyKit && walletConnected !== false) {
+      completeInteractiveWallet(passkeyKit, walletTicket, contractId, keyIdBase64);
+    }
     notifyAuthTransition();
     return { committed: true };
   }

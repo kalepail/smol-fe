@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Networks } from '@stellar/stellar-sdk/minimal';
+import { submitLogin } from '../../src/services/api/auth.ts';
 
 /**
  * Wallet-continuity golden: the passkey-kit@0.12.0 subpath the browser now
@@ -89,6 +90,47 @@ test('browser passkey-kit subpath derives the same wallet ids as smol-workflow (
     assert.equal(Buffer.from(result.keyId).toString('hex'), g.keyIdHex);
     assert.deepEqual(probed, [g.contractId], 'derivation probe hits exactly the golden id');
   }
+});
+
+test('an undeployed iOS passkey supplies its bound assertion and derived wallet ID for web login', async () => {
+  const { keyIdBase64, contractId } = GOLDEN[0];
+  const challenge = Buffer.alloc(32, 42).toString('base64url');
+  const challengeId = 'signin-challenge';
+  const rpId = 'smol.xyz';
+  const assertion = {
+    id: keyIdBase64, rawId: keyIdBase64, type: 'public-key' as const, clientExtensionResults: {},
+    response: { clientDataJSON: 'bound-client-data', authenticatorData: 'authenticator-data', signature: 'signature' },
+  };
+  let prompts = 0;
+  const { kit } = await makeKit({
+    startRegistration: async () => { throw new Error('Unexpected registration'); },
+    startAuthentication: async ({ optionsJSON }) => {
+      prompts++;
+      assert.equal(optionsJSON.challenge, challenge);
+      assert.equal(optionsJSON.rpId, rpId);
+      return assertion;
+    },
+  });
+  kit.rpc.getContractData = async (id) => {
+    assert.equal(id, contractId);
+    throw new Error('Contract instance not found');
+  };
+  const result = await kit.connectWallet({ challenge, rpId, allowUndeployed: true });
+  assert.equal(prompts, 1);
+  assert.equal(result.walletConnected, false);
+  assert.equal(kit.wallet, undefined);
+  await submitLogin('https://api.smol.xyz', {
+    type: 'connect', challengeId, keyId: result.keyIdBase64, contractId: result.contractId, response: result.rawResponse,
+  }, async (url, init) => {
+    assert.equal(url, 'https://api.smol.xyz/login');
+    assert.equal(init?.method, 'POST');
+    assert.equal(init?.credentials, 'include');
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      type: 'connect', challengeId, keyId: keyIdBase64, contractId, response: assertion,
+    });
+    return Response.json({ ok: true });
+  });
+  await assert.rejects(kit.connectWallet({ keyId: keyIdBase64 }), /Failed to connect wallet/);
 });
 
 test('raw Uint8Array key ids derive identically (createWallet/connectWallet byte path)', async () => {

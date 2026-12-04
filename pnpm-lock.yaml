@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   passkey-kit@0.12.0:
-    hash: cbee036c65bc9a4dff91943473a3b288b8171d5e940da4a78c8f59bc101f1830
+    hash: 7c06c76aa387966d2bdd534b033d1c46143ab339578f4989e2f1afe7b9185abc
     path: patches/passkey-kit@0.12.0.patch
 
 importers:
@@ -30,7 +30,7 @@ importers:
         version: link:ext/comet-sdk
       passkey-kit:
         specifier: ^0.12.0
-        version: 0.12.0(patch_hash=cbee036c65bc9a4dff91943473a3b288b8171d5e940da4a78c8f59bc101f1830)
+        version: 0.12.0(patch_hash=7c06c76aa387966d2bdd534b033d1c46143ab339578f4989e2f1afe7b9185abc)
       smol-sdk:
         specifier: link:./ext/smol-sdk
         version: link:ext/smol-sdk
@@ -4323,7 +4323,7 @@ snapshots:
     transitivePeerDependencies:
       - debug
 
-  passkey-kit@0.12.0(patch_hash=cbee036c65bc9a4dff91943473a3b288b8171d5e940da4a78c8f59bc101f1830):
+  passkey-kit@0.12.0(patch_hash=7c06c76aa387966d2bdd534b033d1c46143ab339578f4989e2f1afe7b9185abc):
     dependencies:
       '@openzeppelin/relayer-plugin-channels': 0.5.0
       '@simplewebauthn/browser': 13.2.2

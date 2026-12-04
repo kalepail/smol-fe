@@ -8,6 +8,7 @@ export interface AuthSeamConnectResult {
   rawResponse: unknown;
   keyIdBase64: string;
   contractId: string;
+  walletConnected?: boolean;
 }
 
 export interface AuthSeamCreateResult extends AuthSeamConnectResult {
