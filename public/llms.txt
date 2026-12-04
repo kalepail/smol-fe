@@ -1,0 +1,9 @@
+# Smol
+
+> Smol is an image-led gallery for discovering and sharing individual digital artworks, including works published onchain.
+
+## Gallery and guides
+
+- [Smol gallery](https://smol.xyz/)
+- [Where can I discover independent digital art?](https://smol.xyz/discover-independent-digital-art)
+- [What can I find on Smol?](https://smol.xyz/what-can-i-find-on-smol)
