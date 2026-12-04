@@ -28,14 +28,17 @@
     onAddToMixtape,
   }: Props = $props();
 
-  const key = $derived(smol.Song_1 ? trackKey(smol.Id, smol.Song_1) : null);
+  const pending = $derived(smol.generation);
+  const key = $derived(!pending && smol.Song_1 ? trackKey(smol.Id, smol.Song_1) : null);
   const isNowPlaying = $derived(Boolean(key && player.track?.key === key));
   const isInMixtape = $derived(mixtapeTrackIds.current.has(smol.Id));
   const isPublicSmol = $derived(smol.Public !== 0);
-  const showMixtapeChip = $derived(Boolean(userState.contractId) && mixtapeAddChipsVisible.current);
+  const showMixtapeChip = $derived(!pending && Boolean(userState.contractId) && mixtapeAddChipsVisible.current);
   const songLabel = $derived(smol.Title || 'song');
-  const creatorLabel = $derived(
-    smol.Creator || smol.Username || smol.artist || smol.author || (smol.Address ? shortenAddress(smol.Address) : '')
+  const subtitle = $derived(
+    pending
+      ? (pending.failed ? 'Couldn’t create song' : 'Creating…')
+      : smol.Creator || smol.Username || smol.artist || smol.author || (smol.Address ? shortenAddress(smol.Address) : '')
   );
 </script>
 
@@ -50,7 +53,7 @@
       class="focus-ring block rounded-[var(--radius-media)]"
       aria-label={`Open ${songLabel}`}
     >
-      <CoverArt id={smol.Id} alt="" scale={4} />
+      <CoverArt id={pending?.hasImage === false ? null : smol.Id} alt="" scale={4} />
     </a>
 
     {#if showMixtapeChip}
@@ -114,9 +117,9 @@
       >
         {smol.Title || 'Untitled Smol'}
       </a>
-      {#if creatorLabel}
+      {#if subtitle}
         <p class="mt-0.5 truncate text-[13px] text-ink-2">
-          {creatorLabel}
+          {subtitle}
         </p>
       {/if}
     </div>
@@ -132,7 +135,7 @@
       <LikeButton
         smolId={smol.Id}
         liked={smol.Liked || false}
-        disabled={likeDisabled}
+        disabled={Boolean(pending) || likeDisabled}
         busy={likeBusy}
         iconSize={18}
         onLikeChanged={onLikeChanged}

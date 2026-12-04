@@ -2,7 +2,9 @@
   import { onDestroy } from 'svelte';
   import SmolGrid from './smol/SmolGrid.svelte';
   import Icon from './ui/Icon.svelte';
+  import { fetchWithTimeout } from '../services/api/fetch';
   import { userState } from '../stores/user.svelte';
+  import type { PendingSmol } from '../types/api';
   import {
     CREATED_QUERY_MAX,
     activeCreatedQuery,
@@ -27,6 +29,8 @@
   let queryOwner = $state(userState.contractId);
   let inputEl = $state<HTMLInputElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSnapshot = $state.raw<{ account: string; rows: PendingSmol[] } | null>(null);
+  let refreshKey = $state(0);
 
   /** Mirror the query into the URL and stamp its owner on this history entry (no new entry). */
   function writeUrl() {
@@ -42,6 +46,18 @@
 
   // Never send one account's query for another: drop it in the same tick the account changes.
   const gridQuery = $derived(queryOwner === null || queryOwner === userState.contractId ? query : '');
+  const pending = $derived.by(() => {
+    if (previewFrame) return [];
+    if (pendingSnapshot?.account !== userState.contractId) return null;
+    const titleFilter = gridQuery.toLowerCase();
+    return pendingSnapshot.rows
+      .filter((row) => !titleFilter || row.title?.toLowerCase().includes(titleFilter))
+      .map((row) => ({
+        Id: row.id,
+        Title: row.title || 'Untitled Smol',
+        generation: { hasImage: row.has_image, failed: row.status === 'failed' },
+      }));
+  });
 
   function commit(value: string) {
     clearTimeout(timer);
@@ -69,6 +85,50 @@
     }
   });
 
+  $effect(() => {
+    const account = userState.contractId;
+    pendingSnapshot = null;
+    if (!account || previewFrame) return;
+
+    const endpoint = `${import.meta.env.PUBLIC_API_URL}/created/pending`;
+    let rows: PendingSmol[] = [];
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let request: AbortController | null = null;
+
+    const refreshPending = async () => {
+      clearTimeout(pollTimer);
+      if (document.hidden || request) return;
+      const controller = new AbortController();
+      request = controller;
+      const response: { pending: PendingSmol[] } | null = await fetchWithTimeout(endpoint, {
+        credentials: 'include', signal: controller.signal, timeout: 10_000,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+      request = null;
+      if (controller.signal.aborted || account !== userState.contractId) return;
+
+      // Keep the last successful snapshot on API errors.
+      if (Array.isArray(response?.pending)) {
+        const next = response.pending;
+        if (rows.some((row) => !next.some(({ id }) => id === row.id))) refreshKey += 1;
+        rows = next;
+      }
+      pendingSnapshot = { account, rows };
+      if (!document.hidden) {
+        pollTimer = setTimeout(refreshPending, rows.some((row) => row.status !== 'failed') ? 5_000 : 30_000);
+      }
+    };
+
+    void refreshPending();
+    document.addEventListener('visibilitychange', refreshPending);
+    return () => {
+      clearTimeout(pollTimer);
+      request?.abort();
+      document.removeEventListener('visibilitychange', refreshPending);
+    };
+  });
+
   onDestroy(() => clearTimeout(timer));
 </script>
 
@@ -77,6 +137,8 @@
   heading="Created"
   emptyTitle="No created songs yet"
   query={gridQuery}
+  {pending}
+  {refreshKey}
   emptyState={gridQuery
     ? {
         title: 'No matching songs',

@@ -235,6 +235,12 @@ for (const vp of VIEWPORTS) {
     // 6. Mixtapes index, MixtapeBuilder sheet (R1 + R4 clipping check), AccountSheet, and Mixtape detail
     await page.goto('/mixtapes');
     await expect(page.getByRole('heading', { name: 'Mixtapes', exact: true })).toBeVisible();
+    const partialCollage = page.locator('[data-mixtape-card="arcade-nights"] .grid');
+    await expect(partialCollage.locator('img')).toHaveCount(3);
+    await expect(partialCollage.locator('div[aria-hidden="true"] > svg')).toHaveCount(1);
+    const fullCollage = page.locator('[data-mixtape-card="fixture-mixtape"] .grid');
+    await expect(fullCollage.locator('img')).toHaveCount(4);
+    await expect(fullCollage.locator('svg')).toHaveCount(0);
     await assertLayoutInvariants(page, `${vp.tag}: /mixtapes`);
     if (vp.tag !== 'small') {
       await capture(page, `mixtapes-${vp.tag}.png`);

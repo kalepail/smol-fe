@@ -573,6 +573,7 @@ test.describe('FE-POST-1 create flow: visibility carry-over, optimistic details,
     // (e) A blank /create defaults to Public; AE-5 reset caption; AE-6 instrumental limit up front.
     await page.goto('/create');
     await expect(publicSwitch).toBeChecked();
+    await expect(page.getByText('Show in the feed and search')).toBeVisible();
     await expect(page.getByText(/^Daily limits reset .+\.$/)).toBeVisible();
     await expect(page.getByText('No vocals or lyrics · 380-character prompt limit')).toBeVisible();
     await page.locator('label', { hasText: 'ElevenLabs' }).click(); // stored model: ElevenLabs
@@ -580,6 +581,7 @@ test.describe('FE-POST-1 create flow: visibility carry-over, optimistic details,
     // (a) private song → Private; (b) published, then hidden → Private (D1 wins over payload.public).
     await remixFrom('/smol-private');
     await expect(publicSwitch).not.toBeChecked();
+    await expect(page.getByText('Anyone with the link can listen')).toBeVisible();
     await remixFrom('/smol-hidden');
     await expect(publicSwitch).not.toBeChecked();
     await remixFrom('/smol-published-was-private');

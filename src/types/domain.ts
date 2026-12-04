@@ -27,6 +27,7 @@ export interface Smol {
     lyrics?: string;
   };
   // Client-side only fields for UI state
+  generation?: { hasImage: boolean; failed: boolean };
   balance?: bigint;
   minting?: boolean;
 }

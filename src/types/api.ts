@@ -20,6 +20,13 @@ export interface SmolListResponse {
   pagination?: Pagination;
 }
 
+export interface PendingSmol {
+  id: string;
+  title: string | null;
+  has_image: boolean;
+  status: 'queued' | 'running' | 'failed';
+}
+
 export interface ArtistSmolsResponse extends SmolListResponse {
   artist: ArtistProfile | null;
   users: ArtistProfile[];

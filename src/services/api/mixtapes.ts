@@ -316,13 +316,8 @@ export async function publishMixtape(
 }
 
 function coverUrlsFor(ids: readonly (string | null | undefined)[]): (string | null)[] {
-  const coverUrls: (string | null)[] = [];
-  for (let i = 0; i < Math.min(4, ids.length); i++) {
-    const smolId = ids[i];
-    coverUrls.push(smolId ? `${API_URL}/image/${smolId}.png` : null);
-  }
-  while (coverUrls.length < 4) coverUrls.push(null);
-  return coverUrls;
+  const uniqueIds = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  return uniqueIds.slice(0, 4).map((id) => `${API_URL}/image/${id}.png`);
 }
 
 export function toOwnedMixtape(data: ApiOwnedMixtape): OwnedMixtape {
@@ -351,24 +346,13 @@ export function toOwnedMixtape(data: ApiOwnedMixtape): OwnedMixtape {
 
 export function toMixtapeSummaries(data: ApiMixtape[]): MixtapeSummary[] {
   return data.filter((mixtape) => Array.isArray(mixtape.Smols) && mixtape.Smols.length > 0).map((mixtape) => {
-    const coverUrls: (string | null)[] = [];
-
-    for (let i = 0; i < Math.min(4, mixtape.Smols.length); i++) {
-      const smolId = mixtape.Smols[i];
-      coverUrls.push(smolId ? `${API_URL}/image/${smolId}.png` : null);
-    }
-
-    while (coverUrls.length < 4) {
-      coverUrls.push(null);
-    }
-
     return {
       id: mixtape.Id,
       title: mixtape.Title,
       description: mixtape.Desc,
       creator: mixtape.Address,
       trackCount: mixtape.Smols.length,
-      coverUrls,
+      coverUrls: coverUrlsFor(mixtape.Smols),
       updatedAt: mixtape.Updated_At ?? mixtape.Created_At,
     };
   });

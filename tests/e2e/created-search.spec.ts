@@ -50,6 +50,51 @@ function recordCreatedRequests(page: Page) {
 const filter = (page: Page) => page.getByRole('searchbox', { name: 'Filter your songs by title' });
 const play = (page: Page, title: string) => page.getByRole('button', { name: `Play ${title}`, exact: true });
 
+test('cross-device generations lead the Created grid and become playable on publication', async ({ page, context }) => {
+  await signIn(context);
+  const generation = { id: 'smol-generating', title: 'Remote generation', has_image: false, status: 'running' };
+  const failed = { id: 'smol-failed-config', title: 'Remote failure', has_image: false, status: 'failed' };
+  let pending = [generation, failed];
+  let published: { Id: string; Title: string; Song_1: string }[] = [];
+  const images: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/image/${generation.id}.png`) images.push(request.url());
+  });
+  await page.route(`${API_URL}/created/pending`, (route) => route.fulfill({ json: { pending } }));
+  await page.route(`${API_URL}/created?*`, (route) => route.fulfill({ json: { smols: published } }));
+
+  await page.goto('/created');
+  const cards = page.locator('main article');
+  const card = cards.filter({ hasText: generation.title });
+  await expect(cards.first()).toContainText(generation.title);
+  await expect(card.getByRole('link', { name: generation.title, exact: true })).toHaveAttribute('href', `/${generation.id}`);
+  await expect(card.getByText('Creating…')).toBeVisible();
+  await expect(cards.nth(1).getByText('Couldn’t create song')).toBeVisible();
+  await expect(page.getByText('No created songs yet')).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Like', exact: true })).toBeDisabled();
+  await expect(card.getByRole('button', { name: /Play|mixtape/ })).toHaveCount(0);
+  await expect(card.locator('img')).toHaveCount(0);
+  expect(images).toHaveLength(0);
+
+  const resume = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  pending = [{ ...generation, has_image: true }, failed];
+  await resume();
+  await expect(card.locator('img')).toBeVisible();
+  await expect.poll(() => images.length).toBe(1);
+
+  pending = [failed];
+  published = [{ Id: generation.id, Title: generation.title, Song_1: 'first' }];
+  await resume();
+  await expect(play(page, generation.title)).toBeVisible();
+  await expect(cards.first()).toContainText(failed.title);
+  await expect(card).toHaveCount(1);
+  await expect(card.getByText('Creating…')).toHaveCount(0);
+
+  await switchSession(page, context, null);
+  await expect(page.getByRole('heading', { name: 'Sign in to see your songs' })).toBeVisible();
+  await expect(cards).toHaveCount(0);
+});
+
 test.describe('AE-8 /created title filter', () => {
   test('matches public and private songs case-insensitively; URL follows via replaceState', async ({
     page,

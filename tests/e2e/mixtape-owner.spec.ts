@@ -106,7 +106,10 @@ test.describe('Mixtape owner management (390×844)', () => {
     await expect(hiddenCopy.getByText('Hidden', { exact: true })).toBeVisible();
     await expect(hiddenCopy.getByText('Already in "Creasy Drops"')).toBeVisible();
     await expect(hiddenCopy.getByRole('link')).toHaveAccessibleName('Creasy Drops, hidden from the Mixtapes page: Already in "Creasy Drops"');
-    await expect(hiddenSection.locator('[data-mixtape-card="mx-a1-solo"]').getByText('Needs 1 more song')).toBeVisible();
+    const solo = hiddenSection.locator('[data-mixtape-card="mx-a1-solo"]');
+    await expect(solo.getByText('Needs 1 more song')).toBeVisible();
+    await expect(solo.locator('.grid img')).toHaveCount(1);
+    await expect(solo.locator('.grid div[aria-hidden="true"] > svg')).toHaveCount(3);
 
     await hiddenCopy.getByRole('button', { name: 'More actions for Creasy Drops' }).click();
     const menu = page.getByRole('menu', { name: 'More actions for Creasy Drops' });

@@ -104,15 +104,6 @@
   const isPlaying = $derived(ownsQueue && (player.status === 'playing' || player.status === 'loading'));
   const canPlay = $derived(player.ready && mixtapeTracks.some((track) => Boolean(track.Song_1)));
 
-  const coverUrls = $derived(
-    mixtape
-      ? Array.from({ length: 4 }, (_, i) => {
-          const track = mixtapeTracks[i];
-          return track?.Id ? `${import.meta.env.PUBLIC_API_URL}/image/${track.Id}.png` : null;
-        })
-      : []
-  );
-
   function startMixtape(index?: number) {
     const tracks = mixtapeTracks.map((track) => toTrack(track)).filter((track) => track !== null);
     const song = index === undefined ? undefined : mixtapeTracks[index];
@@ -512,7 +503,7 @@
     <div class="space-y-8">
       <MixtapeHeader
         {mixtape}
-        {coverUrls}
+        coverUrls={mixtape.coverUrls}
         playback={{ isPlaying, canPlay, onToggle: togglePlayback }}
         ownerBanner={isOwner && isHidden ? ownerBanner : undefined}
         ownerChip={isOwner && mixtape.visibility ? ownerChip : undefined}

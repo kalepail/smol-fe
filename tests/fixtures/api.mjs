@@ -114,7 +114,7 @@ const secondMixtape = {
   Id: 'arcade-nights',
   Title: 'Arcade Nights',
   Desc: 'Chiptune beats and dreamy retro instrumentals.',
-  Smols: ['smol-2take', 'smol-1take', 'smol-fallback'],
+  Smols: ['smol-2take', 'smol-1take', 'smol-2take', 'smol-1take', 'smol-fallback'],
   Address: address,
   Created_At: '2026-11-12',
 };
@@ -605,6 +605,12 @@ createServer(async (req, res) => {
 
   requests.set(path, (requests.get(path) ?? 0) + 1);
   recordSsrCookie(path, req);
+  if (path === '/created/pending' && req.method === 'GET') {
+    const account = cookieSub(req);
+    res.writeHead(account ? 200 : 401, { ...headers, 'Content-Type': 'application/json' })
+      .end(JSON.stringify(account ? { pending: [] } : { message: 'User authentication required' }));
+    return;
+  }
   const data = path === '/created' && req.method === 'GET' ? createdList(url, req) : routes.get(path);
   res.writeHead(data === undefined ? 404 : 200, { ...headers, 'Content-Type': 'application/json' })
     .end(JSON.stringify(data ?? {}));

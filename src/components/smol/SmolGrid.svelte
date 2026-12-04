@@ -24,6 +24,9 @@
     emptyDescription?: string;
     /** Active (trimmed) title filter, sent as `?q=` on every list page (owner `/created` only). */
     query?: string;
+    /** Pending Created cards. `null` while the first snapshot is loading. */
+    pending?: Smol[] | null;
+    refreshKey?: number;
     /** Replaces the default empty state (e.g. "No matching songs" for a filtered list). */
     emptyState?: { title: string; message: string; icon?: IconName; actionLabel: string; onAction: () => void };
     /** Rendered under the heading, outside the loading/empty states (keeps input focus across reloads). */
@@ -38,6 +41,8 @@
     emptyTitle = 'No songs yet',
     emptyDescription = '',
     query = '',
+    pending = [],
+    refreshKey = 0,
     emptyState,
     toolbar,
   }: Props = $props();
@@ -66,6 +71,7 @@
   let lastEndpoint: string | undefined;
   let lastAccount: string | null | undefined;
   let lastQuery: string | undefined;
+  let lastRefreshKey = 0;
 
   type LikesFetchResult = { ok: true; ids: string[] } | { ok: false };
 
@@ -80,6 +86,14 @@
     Boolean(userState.contractId) && endpoint !== 'liked' && likesSettledAccount !== userState.contractId
   );
   const likesBusy = $derived(likesUnavailable && (!likesError || retryingLikes));
+  const cards = $derived.by(() => {
+    if (!pending?.length) return results;
+    const publishedIds = new Set(results.map((smol) => smol.Id));
+    return [...pending.filter((smol) => !publishedIds.has(smol.Id)), ...results];
+  });
+  const showSkeleton = $derived(
+    !needsAuth && !pending?.length && (loading || awaitingAuthLoad || (cards.length === 0 && pending === null && !error))
+  );
 
   type Feedback = {
     kind: 'error' | 'empty';
@@ -113,9 +127,9 @@
               void fetchInitialData();
             },
           }
-        : results.length === 0 && emptyState
+        : cards.length === 0 && emptyState
           ? { kind: 'empty' as const, ...emptyState }
-        : results.length === 0
+        : cards.length === 0
           ? {
               kind: 'empty' as const,
               title: emptyTitle,
@@ -341,16 +355,18 @@
     const account = userState.contractId;
     const currentEndpoint = endpoint;
     const currentQuery = query;
+    const refreshChanged = refreshKey !== lastRefreshKey;
     const endpointChanged = currentEndpoint !== lastEndpoint;
     const accountChanged = account !== lastAccount;
     const queryChanged = currentQuery !== lastQuery;
-    if (!endpointChanged && !accountChanged && !queryChanged) return;
+    if (!endpointChanged && !accountChanged && !queryChanged && !refreshChanged) return;
 
     const isFirst = lastEndpoint === undefined;
     if (accountChanged) localLikeOverrides.clear();
     lastEndpoint = currentEndpoint;
     lastAccount = account;
     lastQuery = currentQuery;
+    lastRefreshKey = refreshKey;
 
     untrack(() => {
       // A new filter restarts from page 1 (fetchInitialData aborts list/load-more and resets the cursor).
@@ -441,7 +457,7 @@
 
   {@render toolbar?.()}
 
-  {#if !needsAuth && (loading || awaitingAuthLoad)}
+  {#if showSkeleton}
     <Skeleton variant="card" count={12} />
   {:else if feedback}
     <div class="py-12">
@@ -455,7 +471,9 @@
         onAction={feedback.onAction}
       />
     </div>
-  {:else}
+  {/if}
+
+  {#if !needsAuth && !showSkeleton && (!feedback || pending?.length)}
     {#if (likesError || retryingLikes) && userState.contractId && endpoint !== 'liked'}
       <div
         role="status"
@@ -474,7 +492,7 @@
       </div>
     {/if}
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-      {#each results as smol (smol.Id)}
+      {#each cards as smol (smol.Id)}
         <SmolCard
           {smol}
           likeDisabled={likesUnavailable}

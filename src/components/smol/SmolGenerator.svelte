@@ -244,7 +244,7 @@
         <Switch
           id="create-public"
           label="Public"
-          description="Show in the feed and search"
+          description={isPublic ? 'Show in the feed and search' : 'Anyone with the link can listen'}
           bind:checked={isPublic}
           disabled={!isAuthenticated || isGenerating}
         />
