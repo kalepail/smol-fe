@@ -1,0 +1,29 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const title = 'What can I find on Smol?';
+const description = 'Browse digital works that pair music with cover art. Open an individual piece to listen, look closer, or share its link.';
+const linkClass = 'focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1';
+---
+
+<Layout title={title} description={description}>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-2xl">
+      <h1 class="text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">{title}</h1>
+      <p class="mt-4 leading-relaxed text-ink-2">
+        You’ll find digital works that pair cover art with music, including pieces published onchain.
+        Each piece in the gallery has a title, a cover, and its own page where you can listen.
+      </p>
+
+      <section class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold text-ink-1">Two pieces to begin with</h2>
+        <p class="leading-relaxed text-ink-2">
+          Open <a class={linkClass} href="/39455c2211983941d4598c9bf011a87bec5d37923b4b696d5f772b0b2c9f0ee0">Last Light Standing</a>
+          or <a class={linkClass} href="/cf51cc02b45573602d084d52ed0f0b2a164afb4be9571d8a188311dd140cc5dc">Rain on the Porch Light</a>
+          to see the cover and hear the track. If a piece stays with you, share its page link.
+        </p>
+        <p><a class={linkClass} href="/">Explore the Smol gallery</a></p>
+      </section>
+    </div>
+  </article>
+</Layout>
