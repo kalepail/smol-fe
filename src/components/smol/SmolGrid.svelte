@@ -22,6 +22,7 @@
     initialData?: SmolListResponse | null;
     emptyTitle?: string;
     emptyDescription?: string;
+    showShare?: boolean;
     /** Active (trimmed) title filter, sent as `?q=` on every list page (owner `/created` only). */
     query?: string;
     /** Replaces the default empty state (e.g. "No matching songs" for a filtered list). */
@@ -37,6 +38,7 @@
     initialData = null,
     emptyTitle = 'No songs yet',
     emptyDescription = '',
+    showShare = false,
     query = '',
     emptyState,
     toolbar,
@@ -477,6 +479,7 @@
       {#each results as smol (smol.Id)}
         <SmolCard
           {smol}
+          {showShare}
           likeDisabled={likesUnavailable}
           likeBusy={likesBusy}
           onPlay={() => playSmolQueue(results, smol, { wrap: true, album: playlist ?? undefined })}
