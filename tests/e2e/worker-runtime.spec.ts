@@ -46,9 +46,40 @@ test('/ is full SSR HTML; hashed /_astro JS is served immutable by Static Assets
     expect(asset.status(), script).toBe(200);
     expect(asset.headers()['cache-control'], script).toContain('immutable');
   }
-  const aasa = await request.get('/.well-known/apple-app-site-association');
+});
+
+test('AASA serves both credential apps and the iOS Universal Links rules', async ({ request }) => {
+  const aasa = await request.get('/.well-known/apple-app-site-association', { maxRedirects: 0 });
   expect(aasa.status()).toBe(200);
   expect(aasa.headers()['content-type']).toBe('application/json');
+  expect(await aasa.json()).toEqual({
+    webcredentials: { apps: ['T4GBHCYB7P.com.smol.native', 'T4GBHCYB7P.com.tinyanvil.smol'] },
+    applinks: {
+      details: [{
+        appIDs: ['T4GBHCYB7P.com.tinyanvil.smol'],
+        components: [
+          { '/': '/.well-known/*', exclude: true },
+          { '/': '/_astro/*', exclude: true },
+          { '/': '/api/*', exclude: true },
+          { '/': '/embed*', exclude: true, comment: 'X/oEmbed iframe player' },
+          { '/': '/oembed', exclude: true },
+          { '/': '/privacy', exclude: true },
+          { '/': '/terms', exclude: true },
+          { '/': '/account', exclude: true },
+          { '/': '/' },
+          { '/': '/create' },
+          { '/': '/created' },
+          { '/': '/liked' },
+          { '/': '/search' },
+          { '/': '/mixtapes' },
+          { '/': '/mixtapes/?*' },
+          { '/': '/artists/?*' },
+          { '/': '/playlist/?*' },
+          { '/': `/${'?'.repeat(64)}`, comment: '64-hex smol id' },
+        ],
+      }],
+    },
+  });
 });
 
 test('song and mixtape SSR go through the SMOL_API binding; unknown songs are real 404s', async ({ request }) => {

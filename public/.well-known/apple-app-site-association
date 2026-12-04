@@ -1,5 +1,32 @@
 {
+    "applinks": {
+        "details": [
+            {
+                "appIDs": ["T4GBHCYB7P.com.tinyanvil.smol"],
+                "components": [
+                    { "/": "/.well-known/*", "exclude": true },
+                    { "/": "/_astro/*", "exclude": true },
+                    { "/": "/api/*", "exclude": true },
+                    { "/": "/embed*", "exclude": true, "comment": "X/oEmbed iframe player" },
+                    { "/": "/oembed", "exclude": true },
+                    { "/": "/privacy", "exclude": true },
+                    { "/": "/terms", "exclude": true },
+                    { "/": "/account", "exclude": true },
+                    { "/": "/" },
+                    { "/": "/create" },
+                    { "/": "/created" },
+                    { "/": "/liked" },
+                    { "/": "/search" },
+                    { "/": "/mixtapes" },
+                    { "/": "/mixtapes/?*" },
+                    { "/": "/artists/?*" },
+                    { "/": "/playlist/?*" },
+                    { "/": "/????????????????????????????????????????????????????????????????", "comment": "64-hex smol id" }
+                ]
+            }
+        ]
+    },
     "webcredentials": {
-        "apps": ["T4GBHCYB7P.com.smol.native"]
+        "apps": ["T4GBHCYB7P.com.smol.native", "T4GBHCYB7P.com.tinyanvil.smol"]
     }
 }
