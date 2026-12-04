@@ -4,6 +4,8 @@
   import MiniAudioPlayer from '../audio/MiniAudioPlayer.svelte';
   import CoverArt from '../ui/CoverArt.svelte';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import { player } from '../../stores/audio.svelte';
   import { trackKey } from '../../utils/track';
   import { shortenAddress } from '../../utils/address';
@@ -13,6 +15,7 @@
   interface Props {
     smol: Smol;
     likeDisabled?: boolean;
+    showShare?: boolean;
     likeBusy?: boolean;
     onPlay: () => void;
     onLikeChanged: (liked: boolean) => void;
@@ -22,6 +25,7 @@
   let {
     smol,
     likeDisabled = false,
+    showShare = false,
     likeBusy = false,
     onPlay,
     onLikeChanged,
@@ -40,6 +44,15 @@
       ? (pending.failed ? 'Couldn’t create song' : 'Creating…')
       : smol.Creator || smol.Username || smol.artist || smol.author || (smol.Address ? shortenAddress(smol.Address) : '')
   );
+  async function copySongLink() {
+    const url = new URL(`/${smol.Id}`, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Song link copied.');
+    } catch {
+      toast.error('Could not copy the song link. Open the song to copy its address.');
+    }
+  }
 </script>
 
 <article class="group flex min-w-0 flex-col gap-2">
@@ -94,6 +107,14 @@
             <span>Add</span>
           </button>
         {/if}
+      </div>
+    {/if}
+
+    {#if showShare && isPublicSmol}
+      <div class="absolute bottom-1.5 left-1.5 z-10">
+        <IconButton label={`Copy link to ${songLabel}`} variant="surface" onclick={copySongLink}>
+          <Icon name="share" size={18} />
+        </IconButton>
       </div>
     {/if}
 
