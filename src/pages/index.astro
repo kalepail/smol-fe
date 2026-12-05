@@ -38,7 +38,15 @@ const siteIdentity = {
 };
 ---
 
-<Layout title="SMOL" description={description}>
+<Layout title="SMOL — AI songs, mixtapes, and onchain tracks on Stellar" description={description}>
   <script slot="head" type="application/ld+json" set:html={JSON.stringify(siteIdentity)} />
+  <h1 class="sr-only">SMOL — AI songs, mixtapes, and onchain tracks on Stellar</h1>
+  <noscript>
+    <p class="app-container py-6 text-sm text-ink-2">
+      SMOL needs JavaScript to stream the live feed. Read{' '}
+      <a class="text-ink-1 underline underline-offset-4" href="/about">About SMOL</a> or browse{' '}
+      <a class="text-ink-1 underline underline-offset-4" href="/mixtapes">Mixtapes</a>.
+    </p>
+  </noscript>
   <Home showShare client:only="svelte" />
 </Layout>

@@ -15,7 +15,7 @@ const capabilities = [
   {
     term: 'Curate and share mixtapes',
     detail:
-      'Sequence public tracks from across SMOL into ordered mixtapes with custom cover art. Every song and mixtape opens in a playable page with clean embeds.',
+      'Sequence public tracks from across SMOL into ordered mixtapes with custom cover art. Public mixtapes get shareable pages, and eligible songs support embeds.',
   },
   {
     term: 'Sign in with a passkey',
@@ -25,7 +25,30 @@ const capabilities = [
   {
     term: 'Mint and trade song tokens',
     detail:
-      'Turn published songs into Stellar collectibles and trade song tokens with KALE through built-in liquidity pools. Public tracks carry a CC BY 4.0 license.',
+      'Turn published songs into Stellar collectibles and trade song tokens with KALE in built-in pools. Public tracks use CC BY 4.0, subject to engine terms.',
+  },
+];
+
+const featuredExamples = [
+  {
+    kind: 'Track',
+    title: 'Last Light Standing',
+    href: '/39455c2211983941d4598c9bf011a87bec5d37923b4b696d5f772b0b2c9f0ee0',
+  },
+  {
+    kind: 'Track',
+    title: 'Rain on the Porch Light',
+    href: '/cf51cc02b45573602d084d52ed0f0b2a164afb4be9571d8a188311dd140cc5dc',
+  },
+  {
+    kind: 'Track',
+    title: 'Slow Orbit Over Quiet Moons',
+    href: '/b59968ed321010c0674e7671df7fdd4e224bcedb88e3ca7a9ae71bb0a18ffd77',
+  },
+  {
+    kind: 'Mixtape',
+    title: 'Creasy Drops',
+    href: '/mixtapes/ce800366c10afa35',
   },
 ];
 
@@ -123,8 +146,8 @@ const aboutSchema = {
         </h1>
         <p class="mt-4 max-w-[65ch] text-base leading-relaxed text-ink-2">
           SMOL (<span class="text-ink-1">smol.xyz</span>) is an AI music platform for generating full tracks with pixel
-          cover art, sequencing mixtapes, and minting or trading song collectibles on the Stellar network. Every public
-          song has its own playable page, shareable embed, and open CC BY 4.0 license.
+          cover art, sequencing mixtapes, and minting or trading song collectibles on the Stellar network. Public songs
+          have playable pages, embeds where eligible, and CC BY 4.0 licensing subject to upstream engine terms.
         </p>
         <div class="mt-6 flex flex-wrap items-center gap-4">
           <Button href="/" variant="primary">Listen to songs</Button>
@@ -151,6 +174,30 @@ const aboutSchema = {
             ))
           }
         </dl>
+      </section>
+
+      <section aria-labelledby="examples-heading" class="pt-12">
+        <h2 id="examples-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+          Start listening
+        </h2>
+        <p class="mt-2 max-w-[65ch] text-base leading-relaxed text-ink-2">
+          Open a public track or mixtape directly in the player without signing in.
+        </p>
+        <ul class="mt-5 divide-y divide-line border-t border-b border-line">
+          {
+            featuredExamples.map((example) => (
+              <li>
+                <a
+                  href={example.href}
+                  class="focus-ring flex min-h-12 items-center justify-between gap-4 py-3 text-base text-ink-1 transition-colors hover:text-accent"
+                >
+                  <span class="font-medium">{example.title}</span>
+                  <span class="shrink-0 font-mono text-xs uppercase tracking-wider text-ink-3">{example.kind}</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
       </section>
 
       <section aria-labelledby="how-it-works-heading" class="pt-12">
