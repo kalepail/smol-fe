@@ -38,7 +38,7 @@ test('/ is full SSR HTML; hashed /_astro JS is served immutable by Static Assets
   const html = await home.text();
   expect(html).toMatch(/^<!DOCTYPE html>/i);
   expect(html).toContain('<meta name="robots" content="noindex, nofollow"');
-  expect(html).toContain('<meta property="og:description" content="Explore Smol, an image-led gallery where music meets cover art, including digital works published onchain."');
+  expect(html).toContain('<meta property="og:description" content="Generate AI songs with cover art, build mixtapes, and collect onchain tracks with a Stellar passkey wallet on SMOL."');
   const scripts = [...new Set(html.match(/\/_astro\/[\w.-]+\.js/g))];
   expect(scripts.length).toBeGreaterThan(0);
   for (const script of scripts) {

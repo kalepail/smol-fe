@@ -71,21 +71,21 @@ body {
     cursor: pointer;
   }
 
-  /* Bottom clearance so the last row of content stays reachable above TabBar & PlayerDock */
-  #main {
+  /* Bottom clearance so the footer stays reachable above TabBar & PlayerDock */
+  #site-footer {
     padding-bottom: calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom, 0px));
   }
 
-  body:has(#audio-player) #main {
+  body:has(#audio-player) #site-footer {
     padding-bottom: calc(var(--tabbar-h) + var(--miniplayer-h) + 32px + env(safe-area-inset-bottom, 0px));
   }
 
   @media (min-width: 1024px) {
-    #main {
-      padding-bottom: 48px;
+    #site-footer {
+      padding-bottom: 40px;
     }
 
-    body:has(#audio-player) #main {
+    body:has(#audio-player) #site-footer {
       padding-bottom: 104px;
     }
   }

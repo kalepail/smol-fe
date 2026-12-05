@@ -36,7 +36,7 @@ interface Props {
 
 const {
 	title,
-	description = 'Smol art onchain',
+	description = 'Generate AI songs with cover art, build mixtapes, and collect onchain tracks on SMOL.',
 	song_url = null,
 	video_url = null,
 	video_width = null,
@@ -142,6 +142,23 @@ if (session.shouldDeleteCookie) {
 		<main id="main">
 			<slot />
 		</main>
+		<footer id="site-footer" class="app-container mt-8 border-t border-line pt-6">
+			<div class="flex flex-col gap-3 text-xs text-ink-3 sm:flex-row sm:items-center sm:justify-between">
+				<span class="font-mono tracking-wider text-ink-3">SMOL</span>
+				<nav aria-label="Site information" class="flex flex-wrap items-center gap-x-5 gap-y-2">
+					<a href="/about" class="focus-ring rounded text-ink-2 transition-colors hover:text-ink-1">About</a>
+					<a href="/mixtapes" class="focus-ring rounded text-ink-2 transition-colors hover:text-ink-1">Mixtapes</a>
+					<a href="/terms" class="focus-ring rounded text-ink-2 transition-colors hover:text-ink-1">Terms</a>
+					<a href="/privacy" class="focus-ring rounded text-ink-2 transition-colors hover:text-ink-1">Privacy</a>
+					<a
+						href="https://creativecommons.org/licenses/by/4.0/"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="focus-ring rounded text-ink-2 transition-colors hover:text-ink-1"
+					>CC BY 4.0</a>
+				</nav>
+			</div>
+		</footer>
 		<PlayerDock client:only="svelte" transition:persist="audio-player" />
 		<TabBar client:only="svelte" transition:persist="tab-bar" />
 		<MixtapeBuilderOverlay client:only="svelte" transition:persist="mixtape-overlay" />

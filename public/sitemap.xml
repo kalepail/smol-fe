@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://smol.xyz/</loc></url>
-  <url><loc>https://smol.xyz/discover-independent-digital-art</loc></url>
-  <url><loc>https://smol.xyz/what-can-i-find-on-smol</loc></url>
-  <url><loc>https://smol.xyz/nft-art-marketplace</loc></url>
-  <url><loc>https://smol.xyz/for-artists</loc></url>
+  <url><loc>https://smol.xyz/about</loc></url>
+  <url><loc>https://smol.xyz/mixtapes</loc></url>
 </urlset>

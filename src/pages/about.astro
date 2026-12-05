@@ -1,0 +1,210 @@
+---
+import Button from '../components/ui/Button.svelte';
+import Layout from '../layouts/Layout.astro';
+
+const pageTitle = 'About';
+const description =
+  'SMOL is an AI music platform on Stellar. Generate songs with pixel cover art, curate mixtapes, and mint or trade song tokens with a passkey wallet.';
+
+const capabilities = [
+  {
+    term: 'Generate songs from a prompt',
+    detail:
+      'Enter a prompt or lyrics, choose vocal or instrumental, and run Classic (two takes, 2–6 min) or ElevenLabs (one take, ~1 min) with matching pixel cover art.',
+  },
+  {
+    term: 'Curate and share mixtapes',
+    detail:
+      'Sequence public tracks from across SMOL into ordered mixtapes with custom cover art. Every song and mixtape opens in a playable page with clean embeds.',
+  },
+  {
+    term: 'Sign in with a passkey',
+    detail:
+      'Signing up creates a self-custodial Stellar smart wallet backed by a WebAuthn passkey in your device or password manager. Private keys never leave your device.',
+  },
+  {
+    term: 'Mint and trade song tokens',
+    detail:
+      'Turn published songs into Stellar collectibles and trade song tokens with KALE through built-in liquidity pools. Public tracks carry a CC BY 4.0 license.',
+  },
+];
+
+const steps = [
+  {
+    number: '01',
+    title: 'Listen without an account',
+    body: 'Open smol.xyz to browse recent tracks, search by title or artist, and play any public song or mixtape right in the browser.',
+  },
+  {
+    number: '02',
+    title: 'Create a passkey wallet',
+    body: 'Sign up with Face ID, Touch ID, or a password manager passkey. SMOL deploys a self-custodial Stellar smart account tied to that passkey.',
+  },
+  {
+    number: '03',
+    title: 'Generate a track in the background',
+    body: 'Head to /create, enter a prompt or lyrics, choose Classic or ElevenLabs, and leave the tab while audio and cover art finish rendering.',
+  },
+  {
+    number: '04',
+    title: 'Share, sequence, or mint',
+    body: 'Copy a song link, add tracks to a mixtape, or mint a Stellar collectible and trade with KALE.',
+  },
+];
+
+const faqs = [
+  {
+    question: 'What is SMOL?',
+    answer:
+      'SMOL (smol.xyz) is an AI music platform built on Stellar. You can generate songs and pixel cover art from a text prompt or lyrics, organize tracks into mixtapes, and mint or trade song collectibles with KALE.',
+  },
+  {
+    question: 'Do I need a crypto wallet extension or seed phrase?',
+    answer:
+      'Listening requires no account at all. When you sign up to create, like, or collect songs, SMOL creates a self-custodial Stellar smart wallet controlled by a WebAuthn passkey in your device or password manager.',
+  },
+  {
+    question: 'Which AI music models does SMOL use?',
+    answer:
+      'SMOL supports two generation modes: Classic, which renders two full takes in about 2 to 6 minutes so you can compare them, and ElevenLabs, which produces one complete track in roughly a minute.',
+  },
+  {
+    question: 'How are public songs licensed?',
+    answer:
+      'Public songs, cover art, and shared lyrics on SMOL are licensed under Creative Commons Attribution 4.0 (CC BY 4.0) to the extent of SMOL’s rights, subject to upstream generator terms. Tracks made with ElevenLabs remain subject to ElevenLabs Music Terms, which restrict film, TV, broadcast radio, and Studio Games.',
+  },
+  {
+    question: 'What is KALE used for on SMOL?',
+    answer:
+      'KALE is the Stellar asset used to mint song collectibles and trade song tokens in SMOL’s built-in liquidity pools. Your account menu shows your live KALE balance once signed in.',
+  },
+  {
+    question: 'Can SMOL recover a lost passkey?',
+    answer:
+      'No. Accounts are self-custodial and SMOL never holds your passkey private key. Sync your passkey with iCloud Keychain, Google Password Manager, or 1Password before holding onchain tokens.',
+  },
+];
+
+const aboutSchema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebPage',
+      '@id': 'https://smol.xyz/about',
+      url: 'https://smol.xyz/about',
+      name: 'About SMOL',
+      description,
+      isPartOf: { '@id': 'https://smol.xyz/#website' },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: faqs.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.answer,
+        },
+      })),
+    },
+  ],
+};
+---
+
+<Layout title={pageTitle} description={description}>
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify(aboutSchema)} />
+
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-3xl">
+      <header class="border-b border-line pb-8">
+        <p class="font-mono text-xs uppercase tracking-widest text-accent">About SMOL</p>
+        <h1 class="mt-3 max-w-[24ch] text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">
+          AI songs, mixtapes, and onchain tracks on Stellar
+        </h1>
+        <p class="mt-4 max-w-[65ch] text-base leading-relaxed text-ink-2">
+          SMOL (<span class="text-ink-1">smol.xyz</span>) is an AI music platform for generating full tracks with pixel
+          cover art, sequencing mixtapes, and minting or trading song collectibles on the Stellar network. Every public
+          song has its own playable page, shareable embed, and open CC BY 4.0 license.
+        </p>
+        <div class="mt-6 flex flex-wrap items-center gap-4">
+          <Button href="/" variant="primary">Listen to songs</Button>
+          <a
+            href="/create"
+            class="focus-ring inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 text-sm font-medium text-ink-1 underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink-1"
+          >
+            Create a song
+          </a>
+        </div>
+      </header>
+
+      <section aria-labelledby="capabilities-heading" class="pt-10">
+        <h2 id="capabilities-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+          What you can do on SMOL
+        </h2>
+        <dl class="mt-5 grid grid-cols-1 gap-6 rounded-[var(--radius-control)] bg-surface-1 p-5 ring-1 ring-inset ring-line sm:grid-cols-2 sm:gap-8 sm:p-6">
+          {
+            capabilities.map((item) => (
+              <div class="space-y-1.5">
+                <dt class="text-base font-medium text-ink-1">{item.term}</dt>
+                <dd class="text-base leading-relaxed text-ink-2">{item.detail}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </section>
+
+      <section aria-labelledby="how-it-works-heading" class="pt-12">
+        <h2 id="how-it-works-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+          How SMOL works
+        </h2>
+        <p class="mt-2 max-w-[65ch] text-base leading-relaxed text-ink-2">
+          Start listening immediately, or sign in with a passkey to generate and collect tracks.
+        </p>
+        <ol class="mt-6 divide-y divide-line border-t border-b border-line">
+          {
+            steps.map((step) => (
+              <li class="grid grid-cols-[2.25rem_1fr] gap-4 py-5 first:pt-5 last:pb-5">
+                <span class="tabular pt-0.5 font-mono text-xs text-accent">{step.number}</span>
+                <div class="space-y-1">
+                  <h3 class="text-base font-medium text-ink-1">{step.title}</h3>
+                  <p class="max-w-[65ch] text-base leading-relaxed text-ink-2">{step.body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </section>
+
+      <section aria-labelledby="faq-heading" class="pt-12">
+        <h2 id="faq-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+          Frequently asked questions
+        </h2>
+        <dl class="mt-6 divide-y divide-line border-t border-b border-line">
+          {
+            faqs.map((item) => (
+              <div class="space-y-2 py-5">
+                <dt class="text-base font-medium text-ink-1">{item.question}</dt>
+                <dd class="max-w-[65ch] text-base leading-relaxed text-ink-2">{item.answer}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </section>
+
+      <section aria-label="Licensing and policies" class="pt-10 text-base text-ink-2">
+        <p class="max-w-[65ch] leading-relaxed">
+          Read the full licensing terms, upstream generator rules, and self-custody details in our{' '}
+          <a
+            href="/terms"
+            class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+          >Terms of Service</a>{' '}
+          and{' '}
+          <a
+            href="/privacy"
+            class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+          >Privacy Policy</a>.
+        </p>
+      </section>
+    </div>
+  </article>
+</Layout>

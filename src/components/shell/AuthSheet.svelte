@@ -148,7 +148,15 @@
       </form>
     {/if}
 
-    <nav aria-label="Legal" class="flex flex-wrap items-center justify-center gap-x-2 border-t border-line pt-2 text-xs text-ink-3">
+    <nav aria-label="About and legal" class="flex flex-wrap items-center justify-center gap-x-2 border-t border-line pt-2 text-xs text-ink-3">
+      <a
+        href="/about"
+        onclick={closeAuthSheet}
+        class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-ink-2 transition-colors hover:text-ink-1"
+      >
+        About
+      </a>
+      <span aria-hidden="true">·</span>
       <a
         href="/terms"
         onclick={closeAuthSheet}
