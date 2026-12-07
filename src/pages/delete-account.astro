@@ -1,0 +1,93 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const linkClass = 'focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1';
+---
+
+<Layout
+  title="Delete your SMOL account"
+  description="Request deletion of your SMOL account and associated data online, on Android, or on iOS."
+>
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-3xl">
+      <header class="border-b border-line pb-6">
+        <p class="text-xs font-medium uppercase tracking-wider text-accent">Legal</p>
+        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">
+          Request deletion of your SMOL account and associated data
+        </h1>
+        <p class="mt-2 text-sm text-ink-2">SMOL (smol.xyz) is operated by Tiny Anvil, LLC.</p>
+      </header>
+
+      <section class="mt-6 space-y-3 rounded-[var(--radius-control)] bg-surface-1 p-5 text-sm leading-relaxed text-ink-2 ring-1 ring-inset ring-line">
+        <h2 class="text-lg font-semibold text-ink-1">Request deletion by email</h2>
+        <p>You can start a request here even if you uninstalled SMOL or lost access to your passkey.</p>
+        <ol class="list-decimal space-y-1.5 pl-5">
+          <li>
+            Email <a href="mailto:privacy@smol.xyz?subject=Delete%20my%20SMOL%20account" class={linkClass}>privacy@smol.xyz</a>
+            with the subject “Delete my SMOL account.” If you have trouble reaching that address, email
+            <a href="mailto:support@smol.xyz?subject=Delete%20my%20SMOL%20account" class={linkClass}>support@smol.xyz</a>.
+          </li>
+          <li>
+            Say that you want your account and associated data deleted. Include your SMOL username or public account
+            address if you know it. Keep passwords, passkeys, and recovery codes private.
+          </li>
+          <li>Check your inbox for a reply. SMOL needs to verify account ownership before proceeding with deletion.</li>
+        </ol>
+      </section>
+
+      <div class="mt-8 space-y-8 text-sm leading-relaxed text-ink-2">
+        <section class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">Delete your account in the app</h2>
+          <ol class="list-decimal space-y-1.5 pl-5">
+            <li>Open SMOL and sign in to the account you want to delete.</li>
+            <li>
+              On Android, open <strong class="font-medium text-ink-1">Account</strong> from the account icon.
+              On iOS, tap the person icon at the top of the screen to open <strong class="font-medium text-ink-1">Account</strong>.
+            </li>
+            <li>
+              Select <strong class="font-medium text-ink-1">Delete account</strong>, tap
+              <strong class="font-medium text-ink-1">Delete my account</strong>, then choose
+              <strong class="font-medium text-ink-1">Delete with passkey</strong> and confirm with the account’s passkey.
+              Deletion is permanent.
+            </li>
+          </ol>
+        </section>
+
+        <section class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">What SMOL deletes and when</h2>
+          <p>
+            As soon as SMOL accepts the deletion, it disables account sign-in, revokes app sessions, and replaces your
+            display name with “Deleted account.” SMOL removes your likes, mixtapes, blocks, notification registrations,
+            and pending generations. It takes down unminted songs, including public and unlisted tracks.
+          </p>
+          <p>
+            SMOL removes the associated lyrics, artwork, and audio it hosts in the background. Audio shared with a
+            remaining track can stay with that track. Cached listings may take a few minutes to disappear. Interrupted
+            cleanup is retried automatically, and a mint already in progress can delay completion. The app shows the
+            status on your deletion receipt. If you request deletion by email, timing also depends on ownership verification.
+          </p>
+        </section>
+
+        <section class="space-y-3">
+          <h2 class="text-lg font-semibold text-ink-1">What stays</h2>
+          <ul class="list-disc space-y-2 pl-5">
+            <li>
+              Minted songs (including collected songs) can remain on SMOL. Wallet addresses, mints, and transactions
+              already recorded on the public Stellar blockchain remain permanently.
+            </li>
+            <li>
+              SMOL retains the account address, registered passkey ID and public key, account status, and deletion receipt.
+              Safety reports and records of content removals can also remain. These records have no automatic expiry.
+              Revoked app session records are pruned after 30 days.
+            </li>
+            <li>
+              Your passkey can remain in your password manager until you remove it there. Generation providers may retain
+              data under their own policies. See the <a href="/privacy#third-parties" class={linkClass}>Privacy Policy</a>
+              for the data those providers receive.
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </article>
+</Layout>

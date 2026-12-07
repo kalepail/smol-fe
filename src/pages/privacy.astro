@@ -1,7 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 
-const LAST_UPDATED = 'December 1, 2026';
+const LAST_UPDATED = 'December 6, 2026';
 ---
 
 <Layout
@@ -59,7 +59,8 @@ const LAST_UPDATED = 'December 1, 2026';
             <li>
               <strong class="font-medium text-ink-1">Account &amp; passkey identifiers:</strong> Your chosen display
               username, your Stellar smart-account contract address, and the WebAuthn passkey credential ID and public key
-              used to verify sign-ins. We do not collect email addresses, passwords, or biometric data.
+              used to verify sign-ins. SMOL receives no email address, password, or biometric data during sign-up or
+              sign-in. If you email us, we receive your reply address and the details you choose to share.
             </li>
             <li>
               <strong class="font-medium text-ink-1">Content &amp; library activity:</strong> Song prompts, custom or
@@ -165,6 +166,13 @@ const LAST_UPDATED = 'December 1, 2026';
         <section id="retention" class="space-y-3">
           <h2 class="text-lg font-semibold text-ink-1">6. Retention, Deletion &amp; Your Choices</h2>
           <p>
+            <a
+              href="/delete-account"
+              class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
+            >Delete your SMOL account and associated data</a>. The deletion page explains what SMOL retains and how to
+            make a private request from a browser, including if you no longer have the app or your passkey.
+          </p>
+          <p>
             You can delete your off-chain songs and mixtapes directly in SMOL, sign out to remove your session cookie, and
             clear local drafts anytime in your browser settings. Short-lived rate-limit and play-deduplication state
             expires automatically.
@@ -191,13 +199,11 @@ const LAST_UPDATED = 'December 1, 2026';
             at the top of this page.
           </p>
           <p>
-            For privacy questions or off-chain data removal requests, open an issue or reach out via our{' '}
+            For privacy questions or off-chain data removal requests, email{' '}
             <a
-              href="https://github.com/kalepail/smol-fe/issues"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="mailto:privacy@smol.xyz"
               class="focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1"
-            >GitHub repository</a>.
+            >privacy@smol.xyz</a>.
           </p>
         </section>
       </div>

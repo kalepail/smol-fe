@@ -301,6 +301,12 @@
         >
           Privacy
         </a>
+        <a
+          href="/delete-account"
+          class="focus-ring inline-flex min-h-11 items-center rounded text-ink-2 transition-colors hover:text-ink-1"
+        >
+          Delete account
+        </a>
       </div>
     </nav>
   </div>
