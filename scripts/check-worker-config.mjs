@@ -28,6 +28,10 @@ export function checkWorkerConfig(distDir = join(ROOT, 'dist')) {
   expect(!config.images, `images binding must be absent (got ${JSON.stringify(config.images)})`);
   expect(!config.compatibility_flags?.includes('disable_nodejs_process_v2'), 'drop the Astro 5.14 disable_nodejs_process_v2 flag');
   expect(existsSync(join(distDir, 'client', '_headers')), 'dist/client/_headers is missing');
+  expect(
+    existsSync(join(distDir, 'client', '.well-known', 'assetlinks.json')),
+    'dist/client/.well-known/assetlinks.json is missing',
+  );
 
   const summary = [
     `Worker config: ${config.name} | assets ${config.assets?.directory} | ` +

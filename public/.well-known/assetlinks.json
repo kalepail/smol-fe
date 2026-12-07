@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tinyanvil.smol",
+      "sha256_cert_fingerprints": [
+        "2A:D8:80:0E:F0:C8:4F:2D:AE:83:AB:B6:10:65:A3:35:76:77:70:49:81:07:50:CF:E4:D5:0C:4D:62:A6:56:8B"
+      ]
+    }
+  }
+]
