@@ -33,6 +33,7 @@ let stallTimer: ReturnType<typeof setTimeout> | undefined;
 const STALL_TIMEOUT = 12_000;
 const PLAY_BEACON_MS = 4_000;
 let playSessionMusicId: string | null = null;
+let playSessionSmolId: string | null = null;
 let playBeaconSent = false;
 let playAccumulatedMs = 0;
 let playSegmentStartMs: number | null = null;
@@ -53,22 +54,32 @@ function pausePlayBeacon() {
   }
 }
 
-function resetPlayBeacon(musicId: string | null) {
+function resetPlayBeacon(musicId: string | null, smolId: string | null = null) {
   clearPlayBeaconTimer();
   playSessionMusicId = musicId;
+  playSessionSmolId = smolId;
   playBeaconSent = false;
   playAccumulatedMs = 0;
   playSegmentStartMs = null;
 }
 
-function sendPlayBeacon(musicId: string) {
+function sendPlayBeacon(musicId: string, smolId: string | null) {
   const apiUrl = import.meta.env.PUBLIC_API_URL?.replace(/\/$/, '');
   if (!apiUrl || !musicId) return;
+  const headers: Record<string, string> = {};
+  let body: string | undefined;
+  if (smolId) {
+    headers['X-Smol-Id'] = smolId;
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify({ smolId });
+  }
   try {
     void fetch(`${apiUrl}/plays/${encodeURIComponent(musicId)}`, {
       method: 'POST',
       credentials: 'include',
       keepalive: true,
+      headers,
+      body,
     }).catch(() => {
       // Play beacon is strictly best-effort and fail-silent.
     });
@@ -82,7 +93,9 @@ function resumePlayBeacon() {
   if (audio.paused || audio.ended || state.buffering || state.status !== 'playing') return;
   const musicId = playSessionMusicId ?? state.track.musicId;
   if (!musicId) return;
+  const smolId = playSessionSmolId ?? state.track.smolId ?? null;
   playSessionMusicId = musicId;
+  playSessionSmolId = smolId;
 
   if (playSegmentStartMs === null) {
     playSegmentStartMs = Date.now();
@@ -94,7 +107,7 @@ function resumePlayBeacon() {
     playAccumulatedMs = elapsed;
     playSegmentStartMs = null;
     playBeaconSent = true;
-    sendPlayBeacon(musicId);
+    sendPlayBeacon(musicId, smolId);
     return;
   }
 
@@ -362,7 +375,7 @@ function select(index: number) {
   state.track = track;
   fallbackUsed = false;
   preventAutomaticResume = false;
-  resetPlayBeacon(track.musicId);
+  resetPlayBeacon(track.musicId, track.smolId);
   publishMetadata();
   loadSource(track.src, true);
 }
@@ -389,6 +402,15 @@ export function playSmolQueue(smols: Smol[], smol: Smol, options?: QueueOptions)
 export function updateTrack(track: Track) {
   const current = state.track;
   if (current?.key !== track.key) return;
+  if (track.public !== undefined) {
+    current.public = track.public;
+    for (const queued of state.queue) {
+      if (queued.smolId === track.smolId) queued.public = track.public;
+    }
+  }
+  if (track.liked !== undefined) {
+    current.liked = track.liked;
+  }
   const sourceChanged = current.src !== track.src;
   if (!sourceChanged) {
     current.fallbackSrc ??= track.fallbackSrc;
@@ -473,7 +495,33 @@ export function stop() {
 }
 
 export function setTrackLiked(smolId: string, liked: boolean) {
+  if (state.track?.smolId === smolId) {
+    state.track.liked = liked;
+  }
   for (const track of state.queue) {
     if (track.smolId === smolId) track.liked = liked;
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('smol:like-changed', { detail: { smolId, liked } }));
+  }
+}
+
+export function setTrackPublic(smolId: string, isPublic: 0 | 1 | undefined) {
+  if (state.track?.smolId === smolId) {
+    state.track.public = isPublic;
+  }
+  for (const track of state.queue) {
+    if (track.smolId === smolId) track.public = isPublic;
+  }
+}
+
+export function removeSmolFromPlayer(smolId: string) {
+  if (state.track?.smolId === smolId) {
+    stop();
+    return;
+  }
+  const nextQueue = state.queue.filter((track) => track.smolId !== smolId);
+  if (nextQueue.length === state.queue.length) return;
+  state.queue = nextQueue;
+  state.index = state.track ? nextQueue.findIndex((track) => track.key === state.track!.key) : -1;
 }

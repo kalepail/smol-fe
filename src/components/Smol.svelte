@@ -14,6 +14,8 @@
   import { openAuthSheet } from '../stores/authSheet.svelte';
   import { pauseBackgroundGenerationPolling, stopTrackingGeneration } from '../stores/generations.svelte';
   import { applyQuotaExceeded, decrementQuota, refreshQuota } from '../stores/quota.svelte';
+  import { removeSmolFromPlayer, setTrackPublic } from '../stores/audio.svelte';
+  import { updateTrackVisibility } from '../stores/mixtape.svelte';
   import { useSmolGeneration } from '../hooks/useSmolGeneration';
   import { useSmolMinting } from '../hooks/useSmolMinting';
   import { fetchWithTimeout, throwIfNotOk } from '../services/api/fetch';
@@ -49,6 +51,7 @@
   let provider = $state<MusicProvider>(DEFAULT_PROVIDER);
   let best_song = $state<string | undefined>(undefined);
   let savingBest = $state(false);
+  let togglingVisibility = $state(false);
   let interval = $state<ReturnType<typeof setTimeout> | null>(null);
   let generationPoll: AbortController | null = null;
   let resumeBackgroundPolling: (() => void) | undefined;
@@ -210,6 +213,7 @@
     try {
       const response = await fetchWithTimeout(`${import.meta.env.PUBLIC_API_URL}/${smolId}`, {
         credentials: 'include',
+        cache: 'no-store',
       });
 
       if (!response.ok) {
@@ -241,6 +245,8 @@
       minting = false;
       mintError = null;
       retryError = null;
+      savingBest = false;
+      togglingVisibility = false;
       untrack(() => {
         stopPolling();
         if (seed) applySmolData(seed);
@@ -253,9 +259,13 @@
     provider = readStoredProvider();
     const urlParams = new URLSearchParams(window.location.search);
     try {
-      playlist = urlParams.get('playlist') || localStorage.getItem('smol:playlist');
+      const urlPlaylist = urlParams.get('playlist')?.trim() || null;
+      playlist = urlPlaylist || localStorage.getItem('smol:playlist');
       if (playlist) {
         localStorage.setItem('smol:playlist', playlist);
+        if (urlPlaylist) {
+          window.dispatchEvent(new CustomEvent('smol:playlist-changed', { detail: playlist }));
+        }
       }
 
       const remixRaw = sessionStorage.getItem('smol:remixDraft');
@@ -323,28 +333,47 @@
       // Ignore.
     }
     playlist = null;
+    window.dispatchEvent(new CustomEvent('smol:playlist-changed', { detail: null }));
     toast.info('Removed playlist tag.');
   }
 
   async function makeSongPublic() {
-    if (!id) return;
+    if (!id || togglingVisibility) return;
+    const songId = id;
     const prev = d1?.Public;
-    if (d1) d1.Public = prev === 1 ? 0 : 1;
+    const nextPublic: 0 | 1 = prev === 1 ? 0 : 1;
+    togglingVisibility = true;
+    if (d1) d1.Public = nextPublic;
+    updateTrackVisibility(songId, nextPublic);
+    setTrackPublic(songId, nextPublic);
     try {
-      const response = await fetchWithTimeout(`${import.meta.env.PUBLIC_API_URL}/${id}`, {
+      const response = await fetchWithTimeout(`${import.meta.env.PUBLIC_API_URL}/${songId}`, {
         method: 'PUT',
         credentials: 'include',
       });
-      await throwIfNotOk(response, `PUT /${id}`);
-      toast.success(d1?.Public === 1 ? 'Song published to feed.' : 'Song set to private.');
+      await throwIfNotOk(response, `PUT /${songId}`);
+      updateTrackVisibility(songId, nextPublic);
+      setTrackPublic(songId, nextPublic);
+      if (songId !== id) return;
+      toast.success(nextPublic === 1 ? 'Song published to feed.' : 'Song set to private.');
     } catch (err) {
+      if (prev === 0 || prev === 1) {
+        updateTrackVisibility(songId, prev);
+        setTrackPublic(songId, prev);
+      } else {
+        setTrackPublic(songId, undefined);
+      }
+      if (songId !== id) return;
       if (d1) d1.Public = prev;
       toast.error(err instanceof Error ? err.message : 'Could not update song visibility.');
+    } finally {
+      if (songId === id) togglingVisibility = false;
     }
   }
 
   async function deleteSong() {
     if (!id) return;
+    const songId = id;
     const songTitle = tradeTitle || 'this song';
     const confirmed = await confirmAction({
       title: `Delete "${songTitle}"?`,
@@ -355,11 +384,12 @@
     if (!confirmed) return;
 
     try {
-      const response = await fetchWithTimeout(`${import.meta.env.PUBLIC_API_URL}/${id}`, {
+      const response = await fetchWithTimeout(`${import.meta.env.PUBLIC_API_URL}/${songId}`, {
         method: 'DELETE',
         credentials: 'include',
       });
-      await throwIfNotOk(response, `DELETE /${id}`);
+      await throwIfNotOk(response, `DELETE /${songId}`);
+      removeSmolFromPlayer(songId);
       toast.success(`Deleted "${songTitle}".`);
       await navigate('/');
     } catch (err) {
@@ -369,27 +399,30 @@
 
   async function selectBestSong(song_id: string) {
     if (!id || (kv_do?.songs?.length ?? 0) <= 1 || savingBest) return;
+    const songId = id;
     const previous = best_song;
     best_song = song_id;
     savingBest = true;
 
     try {
       const response = await fetchWithTimeout(
-        `${import.meta.env.PUBLIC_API_URL}/${id}/${encodeURIComponent(song_id)}`,
+        `${import.meta.env.PUBLIC_API_URL}/${songId}/${encodeURIComponent(song_id)}`,
         {
           method: 'PUT',
           credentials: 'include',
         }
       );
-      await throwIfNotOk(response, `PUT /${id}/${song_id}`);
+      await throwIfNotOk(response, `PUT /${songId}/${song_id}`);
+      if (songId !== id) return;
       // The API swaps the takes: the chosen one becomes Song_1, the old main Song_2.
       if (d1) [d1.Song_1, d1.Song_2] = [song_id, d1.Song_1];
       toast.success('Updated main take.');
     } catch (err) {
+      if (songId !== id) return;
       best_song = previous;
       toast.error(err instanceof Error ? err.message : 'Could not update main take.');
     } finally {
-      savingBest = false;
+      if (songId === id) savingBest = false;
     }
   }
 
@@ -675,6 +708,7 @@
     {tradeMintBalance}
     {isOwner}
     {savingBest}
+    {togglingVisibility}
     onMakeSongPublic={makeSongPublic}
     onDeleteSong={deleteSong}
     onSelectBestSong={selectBestSong}

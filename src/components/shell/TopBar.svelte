@@ -119,11 +119,22 @@
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
     searchQuery = url.pathname === '/search' ? (url.searchParams.get('q') ?? '') : '';
+    const queryPlaylist = url.searchParams.get('playlist')?.trim() || null;
     try {
-      playlist = localStorage.getItem('smol:playlist');
+      if (queryPlaylist) {
+        localStorage.setItem('smol:playlist', queryPlaylist);
+        playlist = queryPlaylist;
+      } else {
+        playlist = localStorage.getItem('smol:playlist');
+      }
     } catch {
-      playlist = null;
+      playlist = queryPlaylist;
     }
+  }
+
+  function handlePlaylistChanged(event: Event) {
+    const detail = (event as CustomEvent<string | null>).detail;
+    playlist = typeof detail === 'string' && detail.trim() ? detail.trim() : null;
   }
 
   function handleNavigationSync() {
@@ -175,6 +186,7 @@
     document.addEventListener('astro:after-swap', handleAfterSwap);
     document.addEventListener('astro:page-load', handleNavigationSync);
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('smol:playlist-changed', handlePlaylistChanged);
     const unsubscribeAuth = subscribeAuthTransitions((detail) => {
       if (detail?.action === 'logout') {
         lastEpoch = readAuthEpochCookie();
@@ -192,6 +204,7 @@
       document.removeEventListener('astro:after-swap', handleAfterSwap);
       document.removeEventListener('astro:page-load', handleNavigationSync);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('smol:playlist-changed', handlePlaylistChanged);
       unsubscribeAuth();
     };
   });

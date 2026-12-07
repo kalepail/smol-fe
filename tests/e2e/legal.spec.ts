@@ -29,7 +29,7 @@ for (const vp of VIEWPORTS) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Sign in' }).first().click();
     const authDialog = page.locator('dialog[open]');
-    const authLegal = authDialog.getByRole('navigation', { name: 'Legal' });
+    const authLegal = authDialog.getByRole('navigation', { name: 'About and legal' });
     await expect(authLegal).toBeVisible();
     await expect(authLegal.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute('href', '/terms');
     await expect(authLegal.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy');
@@ -39,11 +39,12 @@ for (const vp of VIEWPORTS) {
     );
 
     const authLinkDims = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('dialog[open] nav[aria-label="Legal"] a')).map((a) => {
+      Array.from(document.querySelectorAll('dialog[open] nav[aria-label="About and legal"] a')).map((a) => {
         const r = a.getBoundingClientRect();
         return { w: r.width, h: r.height };
       })
     );
+    expect(authLinkDims.length, `AuthSheet legal links found (${vp.tag})`).toBeGreaterThanOrEqual(3);
     for (const dim of authLinkDims) {
       expect(dim.w, `AuthSheet legal link width < 44px (${vp.tag})`).toBeGreaterThanOrEqual(43.5);
       expect(dim.h, `AuthSheet legal link height < 44px (${vp.tag})`).toBeGreaterThanOrEqual(43.5);
@@ -62,7 +63,7 @@ for (const vp of VIEWPORTS) {
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
     await expect(page.getByText('smol_token').first()).toBeVisible();
-    await expect(page.getByText('via our GitHub repository.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'privacy@smol.xyz' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
     // 2. Signed-in: AccountSheet + /account legal links
@@ -72,17 +73,18 @@ for (const vp of VIEWPORTS) {
     await page.goto('/');
     await page.getByRole('button', { name: /Open account menu/ }).click();
     const acctDialog = page.locator('dialog[open]');
-    const acctLegal = acctDialog.getByRole('navigation', { name: 'Legal' });
+    const acctLegal = acctDialog.getByRole('navigation', { name: 'About and legal' });
     await expect(acctLegal).toBeVisible();
     await expect(acctLegal.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute('href', '/terms');
     await expect(acctLegal.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy');
 
     const acctLinkDims = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('dialog[open] nav[aria-label="Legal"] a')).map((a) => {
+      Array.from(document.querySelectorAll('dialog[open] nav[aria-label="About and legal"] a')).map((a) => {
         const r = a.getBoundingClientRect();
         return { w: r.width, h: r.height };
       })
     );
+    expect(acctLinkDims.length, `AccountSheet legal links found (${vp.tag})`).toBeGreaterThanOrEqual(3);
     for (const dim of acctLinkDims) {
       expect(dim.w, `AccountSheet legal link width < 44px (${vp.tag})`).toBeGreaterThanOrEqual(43.5);
       expect(dim.h, `AccountSheet legal link height < 44px (${vp.tag})`).toBeGreaterThanOrEqual(43.5);

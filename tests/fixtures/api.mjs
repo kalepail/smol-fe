@@ -402,7 +402,7 @@ createServer(async (req, res) => {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Smol-Id',
   };
 
   if (req.method === 'OPTIONS') {
@@ -594,6 +594,11 @@ createServer(async (req, res) => {
 
   if (req.method === 'PUT' && /^\/[^/]+$/.test(path) && !path.startsWith('/likes')) {
     publishCalls.push(path);
+    res.writeHead(200, { ...headers, 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  if (req.method === 'DELETE' && /^\/[^/]+$/.test(path)) {
     res.writeHead(200, { ...headers, 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
     return;
   }

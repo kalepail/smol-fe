@@ -6,7 +6,8 @@
   import Icon from './ui/Icon.svelte';
   import { player, playQueue, playSmolQueue, toggle } from '../stores/audio.svelte';
   import { toast } from '../stores/toast.svelte';
-  import type { ArtistSmolsResponse } from '../types/api';
+  import type { ArtistProfile, ArtistSmolsResponse } from '../types/api';
+  import type { Smol } from '../types/domain';
   import { shortenAddress } from '../utils/address';
   import { toTrack } from '../utils/track';
 
@@ -17,21 +18,42 @@
 
   let { address, initialData = null }: Props = $props();
 
-  const hasUsername = $derived(Boolean(initialData?.artist?.Username));
-  const displayName = $derived(initialData?.artist?.Username || shortenAddress(address));
+  let loadedData = $state<{
+    address: string;
+    smols: Smol[];
+    hasMore: boolean;
+    artist?: ArtistProfile | null;
+  } | null>(null);
+
+  const clientData = $derived(loadedData?.address === address ? loadedData : null);
+  const artistSmols = $derived(clientData ? clientData.smols : (initialData?.smols ?? []));
+  const resolvedArtist = $derived(
+    clientData?.artist !== undefined ? clientData.artist : (initialData?.artist ?? null)
+  );
+  const resolvedUsername = $derived(
+    resolvedArtist?.Username ||
+      artistSmols.find((smol) => smol.Username || smol.Creator)?.Username ||
+      artistSmols.find((smol) => smol.Username || smol.Creator)?.Creator ||
+      null
+  );
+  const hasUsername = $derived(Boolean(resolvedUsername));
+  const displayName = $derived(resolvedUsername || shortenAddress(address));
   const shortAddr = $derived(shortenAddress(address));
   const artistEndpoint = $derived(`artists/${encodeURIComponent(address)}/smols`);
-  const initialSmols = $derived(initialData?.smols ?? []);
-  const playableSmols = $derived(initialSmols.filter((smol) => Boolean(smol.Song_1)));
-  const leadCoverId = $derived(initialSmols[0]?.Id ?? null);
+  const playableSmols = $derived(artistSmols.filter((smol) => Boolean(smol.Song_1)));
+  const leadCoverId = $derived(artistSmols[0]?.Id ?? null);
   const apiUrl = $derived((import.meta.env.PUBLIC_API_URL || '').replace(/\/$/, ''));
   const leadCoverSrc = $derived(leadCoverId && apiUrl ? `${apiUrl}/image/${leadCoverId}.png?scale=4` : null);
   const queueId = $derived(`artist:${address}`);
   const ownsQueue = $derived(player.queueId === queueId);
   const isPlaying = $derived(ownsQueue && (player.status === 'playing' || player.status === 'loading'));
   const canPlay = $derived(player.ready && playableSmols.length > 0);
-  const songCount = $derived(initialData?.smols?.length ?? null);
-  const hasMore = $derived(Boolean(initialData?.pagination?.hasMore));
+  const songCount = $derived(
+    clientData ? clientData.smols.length : (initialData?.smols?.length ?? null)
+  );
+  const hasMore = $derived(
+    clientData ? clientData.hasMore : Boolean(initialData?.pagination?.hasMore)
+  );
   const songCountLabel = $derived.by(() => {
     if (songCount === null) return null;
     if (hasMore) return `${songCount}+ songs`;
@@ -158,4 +180,7 @@
   {initialData}
   emptyTitle={`No public songs from ${displayName} yet`}
   emptyDescription="Check back later."
+  onDataLoaded={(snapshot) => {
+    loadedData = { address, ...snapshot };
+  }}
 />

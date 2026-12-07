@@ -80,6 +80,7 @@ export function useSmolGeneration() {
   async function getGen(id: string, signal: AbortSignal): Promise<SmolDetailResponse> {
     return fetch(`${import.meta.env.PUBLIC_API_URL}/${id}?no_view=1`, {
       credentials: 'include',
+      cache: 'no-store',
       signal: combineAbortSignals(signal, AbortSignal.timeout(30_000)),
     }).then(async (res) => {
       if (res.ok) return res.json();

@@ -37,6 +37,7 @@ export async function searchSimilarSmols(params: {
   id: string;
   refine?: string;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<SearchResponse> {
   const endpoint = buildSearchUrl(`/search/${params.id}/similar`, {
     refine: params.refine,
@@ -44,6 +45,7 @@ export async function searchSimilarSmols(params: {
   });
   const response = await fetchWithTimeout(endpoint, {
     credentials: 'include',
+    signal: params.signal,
   });
 
   if (!response.ok && response.status === 409) {

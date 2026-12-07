@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { playSmolQueue, setTrackLiked } from '../../stores/audio.svelte';
   import SmolCard from '../smol/SmolCard.svelte';
   import type { SearchResult } from '../../types/domain';
@@ -25,15 +26,28 @@
   }
 
   function handleLikeChanged(smol: SearchResult, liked: boolean) {
-    setTrackLiked(smol.Id, liked);
     const foundSmol = results.find((item) => item.Id === smol.Id);
     if (foundSmol) {
       foundSmol.Liked = liked;
     }
+    setTrackLiked(smol.Id, liked);
   }
 
-  async function loadSimilar() {
-    if (!id) return;
+  onMount(() => {
+    const handleExternalLike = (event: Event) => {
+      const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
+      if (!detail) return;
+      const foundSmol = results.find((item) => item.Id === detail.smolId);
+      if (foundSmol && foundSmol.Liked !== detail.liked) {
+        foundSmol.Liked = detail.liked;
+      }
+    };
+    window.addEventListener('smol:like-changed', handleExternalLike);
+    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+  });
+
+  async function loadSimilar(currentId: string, signal: AbortSignal) {
+    if (!currentId) return;
 
     loading = true;
     indexing = false;
@@ -41,9 +55,11 @@
 
     try {
       const [response, likedIds] = await Promise.all([
-        searchSimilarSmols({ id, limit: 6 }),
-        userState.contractId ? fetchLikedSmols().catch(() => [] as string[]) : Promise.resolve([]),
+        searchSimilarSmols({ id: currentId, limit: 6, signal }),
+        userState.contractId ? fetchLikedSmols(signal).catch(() => [] as string[]) : Promise.resolve([]),
       ]);
+
+      if (signal.aborted || currentId !== id) return;
 
       const likedIdSet = new Set(likedIds);
       results = (response.results ?? []).map((smol) => ({
@@ -52,6 +68,7 @@
       }));
       loaded = true;
     } catch (err) {
+      if (signal.aborted || currentId !== id) return;
       if (err instanceof ApiError && err.status === 409) {
         indexing = true;
       } else {
@@ -60,18 +77,24 @@
       results = [];
       loaded = true;
     } finally {
-      loading = false;
+      if (!signal.aborted && currentId === id) {
+        loading = false;
+      }
     }
   }
 
   $effect(() => {
-    id;
+    const currentId = id;
+    const controller = new AbortController();
     results = [];
     loading = false;
     loaded = false;
     indexing = false;
     error = null;
-    void loadSimilar();
+    if (currentId) {
+      void loadSimilar(currentId, controller.signal);
+    }
+    return () => controller.abort();
   });
 
   const visible = $derived(loading || indexing || results.length > 0);

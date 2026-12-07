@@ -14,7 +14,7 @@
     "check:worker": "node scripts/check-worker-config.mjs",
     "test:e2e": "playwright test",
     "test:e2e:worker": "playwright test -c playwright.worker.config.ts",
-    "test:unit": "node --test tests/unit/"
+    "test:unit": "node --test tests/unit/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.5",

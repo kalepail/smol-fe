@@ -69,6 +69,7 @@
     try {
       const response = await fetch(`${import.meta.env.PUBLIC_API_URL}/${smolId}?no_view=1`, {
         credentials: 'include',
+        cache: 'no-store',
         signal: combineAbortSignals(request.signal, AbortSignal.timeout(30_000)),
       });
       if (!isCurrent()) return;

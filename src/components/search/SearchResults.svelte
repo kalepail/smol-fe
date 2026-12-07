@@ -87,11 +87,11 @@
   }
 
   function handleLikeChanged(smol: SearchResult, liked: boolean) {
-    setTrackLiked(smol.Id, liked);
     const foundSmol = results.find((item) => item.Id === smol.Id);
     if (foundSmol) {
       foundSmol.Liked = liked;
     }
+    setTrackLiked(smol.Id, liked);
   }
 
   function readQueryFromLocation(): string {
@@ -148,9 +148,19 @@
     const handlePageLoad = () => {
       void loadResults();
     };
+    const handleExternalLike = (event: Event) => {
+      const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
+      if (!detail) return;
+      const foundSmol = results.find((item) => item.Id === detail.smolId);
+      if (foundSmol && foundSmol.Liked !== detail.liked) {
+        foundSmol.Liked = detail.liked;
+      }
+    };
     document.addEventListener('astro:page-load', handlePageLoad);
+    window.addEventListener('smol:like-changed', handleExternalLike);
     return () => {
       document.removeEventListener('astro:page-load', handlePageLoad);
+      window.removeEventListener('smol:like-changed', handleExternalLike);
     };
   });
 </script>

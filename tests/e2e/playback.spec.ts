@@ -233,19 +233,31 @@ test('Q11 play beacon fires POST /plays/:musicId once after 4s real cumulative p
     });
   });
 
-  const beaconRequests: { url: string; method: string }[] = [];
+  const beaconRequests: { url: string; method: string; smolIdHeader: string | null; body: string | null }[] = [];
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   // Verify fail-silent behavior even if the backend returns 500 on POST /plays/:musicId
   await page.route('**/plays/*', async (route) => {
-    beaconRequests.push({ url: route.request().url(), method: route.request().method() });
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4328',
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Smol-Id',
+    };
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    beaconRequests.push({
+      url: route.request().url(),
+      method: route.request().method(),
+      smolIdHeader: route.request().headers()['x-smol-id'] ?? null,
+      body: route.request().postData(),
+    });
     await route.fulfill({
       status: 500,
-      headers: {
-        'Access-Control-Allow-Origin': 'http://127.0.0.1:4328',
-        'Access-Control-Allow-Credentials': 'true',
-      },
+      headers: corsHeaders,
       body: 'transient error',
     });
   });
@@ -285,6 +297,8 @@ test('Q11 play beacon fires POST /plays/:musicId once after 4s real cumulative p
   expect(beaconRequests[0]).toMatchObject({
     method: 'POST',
     url: `${api}/plays/first`,
+    smolIdHeader: 'first-smol',
+    body: JSON.stringify({ smolId: 'first-smol' }),
   });
 
   // Pause, scrub, resume and continue playing -> strictly deduplicated per session (still 1)

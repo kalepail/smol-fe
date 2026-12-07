@@ -69,16 +69,18 @@
       <CoverArt id={pending?.hasImage === false ? null : smol.Id} alt="" scale={4} />
     </a>
 
-    {#if showMixtapeChip}
+    {#if !pending && !isPublicSmol}
       <div class="absolute top-1.5 left-1.5 z-10">
-        {#if !isPublicSmol}
-          <span
-            title="Private songs cannot be added to mixtapes"
-            class="inline-flex min-h-9 items-center rounded-full bg-canvas/85 px-2.5 text-xs text-ink-2 ring-1 ring-inset ring-line backdrop-blur-sm"
-          >
-            Private
-          </span>
-        {:else if isInMixtape}
+        <span
+          title={showMixtapeChip ? 'Private songs cannot be added to mixtapes' : 'Private song'}
+          class="inline-flex min-h-9 items-center rounded-full bg-canvas/85 px-2.5 text-xs text-ink-2 ring-1 ring-inset ring-line backdrop-blur-sm"
+        >
+          Private
+        </span>
+      </div>
+    {:else if showMixtapeChip}
+      <div class="absolute top-1.5 left-1.5 z-10">
+        {#if isInMixtape}
           <button
             type="button"
             aria-label={`Remove ${songLabel} from mixtape`}

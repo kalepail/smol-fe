@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { songSafety } from '../../utils/songSafety';
   import { navigate } from 'astro:transitions/client';
   import type { MusicProvider, Smol, SmolDetailResponse } from '../../types/domain';
@@ -49,6 +49,7 @@
     tradeMintBalance: bigint;
     isOwner: boolean;
     savingBest?: boolean;
+    togglingVisibility?: boolean;
     onMakeSongPublic: () => void;
     onDeleteSong: () => void;
     onSelectBestSong: (songId: string) => void;
@@ -78,6 +79,7 @@
     tradeMintBalance,
     isOwner,
     savingBest = false,
+    togglingVisibility = false,
     onMakeSongPublic,
     onDeleteSong,
     onSelectBestSong,
@@ -249,9 +251,20 @@
   }
 
   function handleLikeChanged(nextLiked: boolean) {
-    if (id) setTrackLiked(id, nextLiked);
     onLikeChanged(nextLiked);
+    if (id) setTrackLiked(id, nextLiked);
   }
+
+  onMount(() => {
+    const handleExternalLike = (event: Event) => {
+      const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
+      if (detail && id && detail.smolId === id && detail.liked !== liked) {
+        onLikeChanged(detail.liked);
+      }
+    };
+    window.addEventListener('smol:like-changed', handleExternalLike);
+    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+  });
 
   const ADDRESS_BAR_HINT = 'Try again, or copy it from the address bar.';
   const SELECT_TEXT_HINT = 'Try again, or select the text and copy it.';
@@ -329,6 +342,8 @@
         variant="secondary"
         size="sm"
         class="min-h-11 shrink-0"
+        loading={togglingVisibility}
+        disabled={togglingVisibility}
         onclick={onMakeSongPublic}
       >
         <Icon name="globe" size={15} />
@@ -708,11 +723,12 @@
     {#if isOwner && isPublished && !isRestricted && (isPrivate || !minted)}
       <button
         type="button"
+        disabled={togglingVisibility}
         onclick={() => {
           moreOpen = false;
           onMakeSongPublic();
         }}
-        class="focus-ring flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm font-medium text-ink-1 hover:bg-white/5"
+        class="focus-ring flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm font-medium text-ink-1 hover:bg-white/5 disabled:opacity-50"
       >
         <Icon name={d1?.Public ? 'lock' : 'globe'} size={18} class="text-ink-2" />
         <span>{d1?.Public ? 'Make private' : 'Publish to feed'}</span>
@@ -808,7 +824,7 @@
       </button>
     {/if}
 
-    {#if isOwner && isPublished}
+    {#if isOwner && isPublished && !minted}
       <button
         type="button"
         onclick={() => {

@@ -754,3 +754,130 @@ test.describe('FE-POST-1 song page: take durations, share fallback', () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/smol-private$/);
   });
 });
+
+test.describe('P1 & P2 audit regressions', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+  test('P1-7: minted song hides Delete song; deleting playing song stops playback', async ({ page, context }) => {
+    const toneMp3 = readFileSync(new URL('../fixtures/tone.mp3', import.meta.url));
+    const longMp3 = Buffer.concat(Array.from({ length: 5 }, () => toneMp3.subarray(227)));
+    await page.route('**/song/*.mp3', async (route) => {
+      await route.fulfill({ headers: { 'accept-ranges': 'bytes' }, body: longMp3, contentType: 'audio/mpeg' });
+    });
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+
+    // Minted owner song hides Delete song in More options
+    await page.goto('/smol-minted');
+    await page.getByRole('button', { name: 'More options' }).click();
+    const mintedMore = page.locator('dialog[open]');
+    await expect(mintedMore).toBeVisible();
+    await expect(mintedMore.getByRole('button', { name: 'Delete song' })).toHaveCount(0);
+    await mintedMore.getByRole('button', { name: 'Close' }).click();
+
+    // Unminted owner song: play it, then delete it -> audio stops and PlayerDock clears
+    await page.goto('/smol-2take');
+    await page.locator('[data-song-actions]').getByRole('button', { name: 'Play', exact: true }).click();
+    const dock = page.getByRole('region', { name: 'Audio player' });
+    await expect(dock).toBeVisible();
+
+    await page.getByRole('button', { name: 'More options' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Delete song' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Delete song' }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(dock).toHaveCount(0);
+    const paused = await page.evaluate(() => document.querySelector('audio')?.paused ?? true);
+    expect(paused).toBe(true);
+  });
+
+  test('P1-6 + P1-10: visibility toggle hides NowPlaying Add to mixtape; dock Like syncs SmolDisplay', async ({
+    page,
+    context,
+  }) => {
+    const toneMp3 = readFileSync(new URL('../fixtures/tone.mp3', import.meta.url));
+    const longMp3 = Buffer.concat(Array.from({ length: 5 }, () => toneMp3.subarray(227)));
+    await page.route('**/song/*.mp3', async (route) => {
+      await route.fulfill({ headers: { 'accept-ranges': 'bytes' }, body: longMp3, contentType: 'audio/mpeg' });
+    });
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+
+    await page.goto('/smol-2take');
+    await page.locator('[data-song-actions]').getByRole('button', { name: 'Play', exact: true }).click();
+    const dock = page.getByRole('region', { name: 'Audio player' });
+    await expect(dock).toBeVisible();
+
+    // P1-10: Like in PlayerDock immediately updates SmolDisplay heart button
+    const displayLike = page.locator('[data-song-actions]').getByRole('button', { name: /^(Like|Unlike)$/ });
+    const dockLike = dock.getByRole('button', { name: /^(Like|Unlike)$/ }).first();
+    await expect(displayLike).toHaveAttribute('aria-pressed', 'false');
+    await dockLike.click();
+    await expect(dockLike).toHaveAttribute('aria-pressed', 'true');
+    await expect(displayLike).toHaveAttribute('aria-pressed', 'true');
+
+    // P1-6: Flip song private -> NowPlayingSheet hides "Add to mixtape"
+    await page.getByRole('button', { name: 'More options' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Make private' }).click();
+    await expect(page.getByText('Song set to private.')).toBeVisible();
+
+    await dock.getByRole('button', { name: 'Expand player', exact: true }).click();
+    const nowPlaying = page.locator('dialog[open]');
+    await expect(nowPlaying.getByRole('heading', { name: 'Now playing' })).toBeVisible();
+    await expect(nowPlaying.getByRole('button', { name: /Add to mixtape|Remove from mixtape/ })).toHaveCount(0);
+    await nowPlaying.getByRole('button', { name: 'Close' }).click();
+  });
+
+  test('P1-8 + P1-9 + P1-12: Private badge on /created, playlist query sync in TopBar, ArtistPage client fallback', async ({
+    page,
+    context,
+  }) => {
+    await context.addCookies([{ name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' }]);
+
+    // P1-9: /?playlist=arcade persists smol:playlist and shows in TopBar immediately; removing clears TopBar immediately
+    await page.goto('/?playlist=arcade');
+    const primaryNav = page.getByRole('navigation', { name: 'Primary' });
+    await expect(primaryNav.getByRole('link', { name: 'arcade', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('smol:playlist'))).toBe('arcade');
+
+    await page.goto('/create');
+    await page.getByRole('button', { name: /Remove playlist/i }).click();
+    await expect(primaryNav.getByRole('link', { name: 'arcade', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('smol:playlist'))).toBeNull();
+
+    // P1-8: Private song on /created always shows "Private" badge even without a mixtape draft
+    await page.goto('/created');
+    const privateCard = page.locator('article', { hasText: 'Neon Private Sketch' });
+    await expect(privateCard).toBeVisible();
+    await expect(privateCard.getByText('Private', { exact: true })).toBeVisible();
+
+    // P1-12: ArtistPage header populates from client SmolGrid fetch when SSR initialData is null
+    await page.route(`${api}/artists/client-only-artist/smols*`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'Access-Control-Allow-Origin': 'http://127.0.0.1:4328',
+          'Access-Control-Allow-Credentials': 'true',
+        },
+        body: JSON.stringify({
+          artist: { Address: 'client-only-artist', Username: 'Client Artist' },
+          users: [{ Address: 'client-only-artist', Username: 'Client Artist' }],
+          smols: [
+            {
+              Id: 'first-smol',
+              Title: 'First Track',
+              Song_1: 'first',
+              Address: 'client-only-artist',
+              Username: 'Client Artist',
+              Public: 1,
+            },
+          ],
+          pagination: { hasMore: false, nextCursor: null },
+        }),
+      });
+    });
+    await page.goto('/artists/client-only-artist');
+    await expect(page.getByRole('heading', { level: 1, name: 'Client Artist' })).toBeVisible();
+    await expect(page.getByText('1 song', { exact: true })).toBeVisible();
+    await expect(page.locator('main section').first().getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  });
+});

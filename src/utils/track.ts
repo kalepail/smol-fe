@@ -1,6 +1,7 @@
 import type { MixtapeTrack, Smol, SongData } from '../types/domain';
+import { shortenAddress } from './address.ts';
 
-const API_URL = import.meta.env.PUBLIC_API_URL;
+const API_URL = typeof import.meta.env !== 'undefined' ? import.meta.env.PUBLIC_API_URL : '';
 
 export interface Track {
   key: string;
@@ -23,7 +24,12 @@ export function toMixtapeTrack(smol: Smol) {
   return {
     id: smol.Id,
     title: smol.Title || 'Untitled Smol',
-    creator: smol.Creator || smol.Username || smol.artist || smol.author || null,
+    creator:
+      smol.Creator ||
+      smol.Username ||
+      smol.artist ||
+      smol.author ||
+      (smol.Address ? shortenAddress(smol.Address) : null),
     coverUrl: `${API_URL}/image/${smol.Id}.png`,
     public: smol.Public,
   } satisfies MixtapeTrack;

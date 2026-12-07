@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import type { Smol } from '../../types/domain';
-  import type { ArtistProfile, SmolListResponse } from '../../types/api';
+  import type { ArtistProfile, ArtistSmolsResponse, SmolListResponse } from '../../types/api';
   import SmolCard from './SmolCard.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
   import StateFeedback from '../ui/StateFeedback.svelte';
@@ -32,6 +32,12 @@
     emptyState?: { title: string; message: string; icon?: IconName; actionLabel: string; onAction: () => void };
     /** Rendered under the heading, outside the loading/empty states (keeps input focus across reloads). */
     toolbar?: Snippet;
+    /** Notifies parent (e.g. ArtistPage) whenever initial or paginated list data settles. */
+    onDataLoaded?: (snapshot: {
+      smols: Smol[];
+      hasMore: boolean;
+      artist?: ArtistProfile | null;
+    }) => void;
   }
 
   let {
@@ -47,6 +53,7 @@
     refreshKey = 0,
     emptyState,
     toolbar,
+    onDataLoaded,
   }: Props = $props();
 
   let results = $state<Smol[]>([]);
@@ -70,6 +77,7 @@
   let activeController: AbortController | null = null;
   let loadMoreController: AbortController | null = null;
   let likesController: AbortController | null = null;
+  let loadedArtist = $state<ArtistProfile | null | undefined>(undefined);
   let lastEndpoint: string | undefined;
   let lastAccount: string | null | undefined;
   let lastQuery: string | undefined;
@@ -219,8 +227,8 @@
     return url;
   }
 
-  function readSmolList(data: SmolListResponse | Smol[]) {
-    if (Array.isArray(data)) return { smols: data, nextCursor: null, hasMore: false };
+  function readSmolList(data: SmolListResponse | ArtistSmolsResponse | Smol[]) {
+    if (Array.isArray(data)) return { smols: data, nextCursor: null, hasMore: false, artist: undefined };
     const users = data.users?.length ? new Map<string, ArtistProfile>(data.users.map((u) => [u.Address, u])) : null;
     const raw = data.smols || [];
     const smols = users
@@ -234,6 +242,7 @@
       smols,
       nextCursor: data.pagination?.nextCursor || null,
       hasMore: data.pagination?.hasMore || false,
+      artist: 'artist' in data ? (data.artist ?? null) : undefined,
     };
   }
 
@@ -283,8 +292,10 @@
       const data = readSmolList(list);
       cursor = data.nextCursor;
       hasMore = data.hasMore;
+      loadedArtist = data.artist;
       applyLikesSnapshot(data.smols, account, likesResult, snapshotStartEpoch);
       settledAccount = account;
+      onDataLoaded?.({ smols: results, hasMore, artist: loadedArtist });
     } catch (err) {
       if (seq !== loadSeq || controller.signal.aborted) return;
       error = err instanceof Error ? err.message : 'Could not load songs.';
@@ -350,7 +361,17 @@
       } catch {
         // Ignore storage errors.
       }
+      window.dispatchEvent(new CustomEvent('smol:playlist-changed', { detail: playlist }));
     }
+    const handleExternalLike = (event: Event) => {
+      const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
+      if (!detail) return;
+      const found = results.find((s) => s.Id === detail.smolId);
+      if (found?.Liked === detail.liked && likes.includes(detail.smolId) === detail.liked) return;
+      applyLocalLike(detail.smolId, detail.liked);
+    };
+    window.addEventListener('smol:like-changed', handleExternalLike);
+    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
   });
 
   $effect(() => {
@@ -402,15 +423,19 @@
     return () => observer.disconnect();
   });
 
-  function handleLikeChanged(smol: Smol, liked: boolean) {
-    localLikeOverrides.set(smol.Id, { liked, epoch: ++likeToggleEpoch });
+  function applyLocalLike(smolId: string, liked: boolean) {
+    localLikeOverrides.set(smolId, { liked, epoch: ++likeToggleEpoch });
     const nextLikes = new Set(likes);
-    if (liked) nextLikes.add(smol.Id);
-    else nextLikes.delete(smol.Id);
+    if (liked) nextLikes.add(smolId);
+    else nextLikes.delete(smolId);
     likes = [...nextLikes];
+    const found = results.find((s) => s.Id === smolId);
+    if (found && found.Liked !== liked) found.Liked = liked;
+  }
+
+  function handleLikeChanged(smol: Smol, liked: boolean) {
+    applyLocalLike(smol.Id, liked);
     setTrackLiked(smol.Id, liked);
-    const found = results.find((s) => s.Id === smol.Id);
-    if (found) found.Liked = liked;
   }
 
   async function loadMore() {
@@ -437,6 +462,8 @@
       ];
       cursor = data.nextCursor;
       hasMore = data.hasMore;
+      if (data.artist !== undefined) loadedArtist = data.artist;
+      onDataLoaded?.({ smols: results, hasMore, artist: loadedArtist });
     } catch (err) {
       if (seq !== loadSeq || controller.signal.aborted) return;
       paginationError = err instanceof Error ? err.message : 'Could not load more songs.';

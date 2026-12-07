@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { MixtapeDetail } from '../../services/api/mixtapes';
   import type { Smol } from '../../types/domain';
   import MixtapeHeader from './MixtapeHeader.svelte';
@@ -423,6 +423,20 @@
     track.Liked = liked;
     setTrackLiked(track.Id, liked);
   }
+
+  onMount(() => {
+    const handleExternalLike = (event: Event) => {
+      const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
+      if (!detail) return;
+      for (const track of mixtapeTracks) {
+        if (track.Id === detail.smolId && track.Liked !== detail.liked) {
+          track.Liked = detail.liked;
+        }
+      }
+    };
+    window.addEventListener('smol:like-changed', handleExternalLike);
+    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+  });
 </script>
 
 <svelte:window onkeydown={handleKeyboard} />
