@@ -7,6 +7,8 @@
     mixtapeEditState,
     mixtapeDraftHasContent,
     mixtapeSheetState,
+    loadMixtapeDraft,
+    resetMixtapeDraftState,
     openMixtapeSheet,
   } from '../../stores/mixtape.svelte';
   import { openAccountSheet, openAuthSheet } from '../../stores/authSheet.svelte';
@@ -136,6 +138,15 @@
     const detail = (event as CustomEvent<string | null>).detail;
     playlist = typeof detail === 'string' && detail.trim() ? detail.trim() : null;
   }
+
+  // Hydrate server-backed mixtape draft on sign-in and clear it on sign-out.
+  $effect(() => {
+    const cid = userState.contractId;
+    untrack(() => {
+      if (cid) void loadMixtapeDraft();
+      else resetMixtapeDraftState();
+    });
+  });
 
   function handleNavigationSync() {
     syncFromLocation();

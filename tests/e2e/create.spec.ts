@@ -185,10 +185,11 @@ for (const viewport of [
         {
           name: 'smol_token',
           httpOnly: true,
-          value: fakeSmolJwt(),
+          value: fakeSmolJwt(`CFIXTUREMIXTAPE${viewport.name.toUpperCase()}`),
           url: 'http://127.0.0.1:4328',
         },
       ]);
+      await page.request.delete(`${api}/mixtapes/draft`);
 
       await page.goto('/');
 
@@ -284,11 +285,11 @@ for (const viewport of [
         await page.mouse.down();
         await page.mouse.move(dragPos!.x, dragPos!.y1, { steps: 6 });
         await page.mouse.up();
-        const firstAfter = await page.evaluate(() => {
-          const draft = JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}');
-          return draft.tracks?.[0]?.id;
-        });
-        expect(firstAfter).not.toBe(firstBefore);
+        await expect.poll(async () => {
+          const res = await page.request.get(`${api}/mixtapes/draft`);
+          const draft = (await res.json()) as { Smols?: Array<{ Id: string }> };
+          return draft.Smols?.[0]?.Id;
+        }).not.toBe(firstBefore);
       }
 
       // B-03: touch swipe on row body must NOT trigger drag (only explicit handle drags)
@@ -376,11 +377,11 @@ for (const viewport of [
       const npDialog = page.locator('dialog[open]');
       await npDialog.getByRole('button', { name: 'Add to mixtape' }).click();
       await expect(npDialog.getByRole('button', { name: 'Remove from mixtape' })).toBeVisible();
-      const allTracksHavePublic = await page.evaluate(() => {
-        const draft = JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}');
-        return Array.isArray(draft.tracks) && draft.tracks.length === 4 && draft.tracks.every((t: { public?: number }) => t.public === 1);
-      });
-      expect(allTracksHavePublic).toBe(true);
+      await expect.poll(async () => {
+        const res = await page.request.get(`${api}/mixtapes/draft`);
+        const draft = (await res.json()) as { Smols?: Array<{ Public?: number }> };
+        return Array.isArray(draft.Smols) && draft.Smols.length === 4 && draft.Smols.every((t) => t.Public === 1);
+      }).toBe(true);
       await npDialog.getByRole('button', { name: 'Close' }).click();
 
       // Happy-path publish clears draft and navigates to /mixtapes/fixture-mixtape
@@ -391,8 +392,12 @@ for (const viewport of [
       }
       await builderDialog.getByRole('button', { name: /Publish mixtape \(4\)/ }).click();
       await expect(page).toHaveURL('/mixtapes/fixture-mixtape');
-      const cleared = await page.evaluate(() => !localStorage.getItem('smol:mixtape-draft'));
-      expect(cleared).toBe(true);
+      await expect.poll(async () => {
+        const res = await page.request.get(`${api}/mixtapes/draft`);
+        const draft = (await res.json()) as { Smols?: unknown[]; Title?: string };
+        return (draft.Smols?.length ?? 0) === 0 && !draft.Title;
+      }).toBe(true);
+      expect(await page.evaluate(() => localStorage.getItem('smol:mixtape-draft'))).toBeNull();
     });
 
     test('toasts render in the top layer above open sheets and stay interactive (R2)', async ({

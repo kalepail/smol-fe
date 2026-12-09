@@ -1,7 +1,7 @@
 import type { MixtapeDraft, MixtapeTrack } from '../../types/domain';
 
-/** `busy`: the open edit is being saved, so it is frozen (25d P1-3). */
-export type AddTrackResult = 'added' | 'duplicate' | 'private' | 'busy';
+/** `busy`: the open edit is being saved, so it is frozen (25d P1-3). `auth`: sign-in required. */
+export type AddTrackResult = 'added' | 'duplicate' | 'private' | 'busy' | 'auth';
 
 export function createDraftId(): string {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;

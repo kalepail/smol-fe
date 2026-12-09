@@ -130,6 +130,10 @@ const smolFailedPolicy = loadJson('smol-failed-policy.json');
 const smolGenerating = loadJson('smol-generating.json');
 const smolMinted = loadJson('smol-minted.json');
 const smolPrivate = loadJson('smol-private.json');
+ownerMixtapes.registerCatalog([
+  ...tracks,
+  ...(smolPrivate?.d1 ? [{ Id: smolPrivate.d1.Id, Title: smolPrivate.d1.Title, Address: smolPrivate.d1.Address, Public: 0 }] : []),
+]);
 const smolFlagged = loadJson('smol-flagged.json');
 const smolGeneratingEarly = loadJson('smol-generating-early.json');
 const smolGeneratingPartial = loadJson('smol-generating-partial.json');
@@ -401,7 +405,7 @@ createServer(async (req, res) => {
   const headers = {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Smol-Id',
   };
 
@@ -425,6 +429,7 @@ createServer(async (req, res) => {
     playBeacons = [];
     loginCalls = [];
     logoutCalls = 0;
+    ownerMixtapes.resetNonOwnerDrafts();
     res.writeHead(200, headers).end();
     return;
   }

@@ -64,22 +64,30 @@ async function remoteEdit(page: Page, tag: string, id: string, change: (row: { T
 const openDialog = (page: Page, text?: string | RegExp) =>
   text ? page.locator('dialog[open]').filter({ hasText: text }) : page.locator('dialog[open]');
 
+async function getServerDraft(page: Page) {
+  const res = await page.request.get(`${api}/mixtapes/draft`);
+  expect(res.status()).toBe(200);
+  return (await res.json()) as {
+    Title: string;
+    Desc: string;
+    Smols: Array<{ Id: string; Title: string; Address: string; Public: number }>;
+    Updated_At: string | null;
+  };
+}
+
 async function seedDraft(page: Page, draft: { title: string; description?: string; tracks: Array<{ id: string; title: string }> }) {
+  const res = await page.request.patch(`${api}/mixtapes/draft`, {
+    data: {
+      title: draft.title,
+      desc: draft.description ?? '',
+      smols: draft.tracks.map((t) => t.id),
+    },
+  });
+  expect(res.status()).toBe(200);
   await page.goto('/');
-  await page.evaluate((d) => {
-    localStorage.setItem(
-      'smol:mixtape-draft',
-      JSON.stringify({
-        draftId: 'draft-e2e',
-        title: d.title,
-        description: d.description ?? '',
-        tracks: d.tracks.map((t) => ({ id: t.id, title: t.title, coverUrl: null, creator: null, public: 1 })),
-        updatedAt: new Date().toISOString(),
-      })
-    );
+  await page.evaluate(() => {
     localStorage.removeItem('smol:mixtape-edit');
-  }, draft);
-  await page.reload();
+  });
 }
 
 test.describe('Mixtape owner management (390×844)', () => {
@@ -224,11 +232,9 @@ test.describe('Mixtape owner management (390×844)', () => {
     // Cancel returns to the untouched create draft.
     await editor.getByRole('button', { name: 'Cancel' }).click();
     await expect(openDialog(page, 'Creasy again').getByRole('heading', { name: 'Creasy again' })).toBeVisible();
-    const slots = await page.evaluate(() => ({
-      draft: JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}').tracks?.length,
-      edit: localStorage.getItem('smol:mixtape-edit:CMIXOWNERA3'),
-    }));
-    expect(slots).toEqual({ draft: 2, edit: null });
+    const serverDraft = await getServerDraft(page);
+    const editSlot = await page.evaluate(() => localStorage.getItem('smol:mixtape-edit:CMIXOWNERA3'));
+    expect({ draft: serverDraft.Smols.length, edit: editSlot }).toEqual({ draft: 2, edit: null });
   });
 
   test('edit mode: Save disabled until dirty, relists a hidden mixtape, recovers from a 409 revision conflict', async ({ page, context }) => {
@@ -414,7 +420,7 @@ test.describe('Mixtape owner management (390×844)', () => {
 
     const post = page.waitForRequest((req) => req.method() === 'POST' && req.url() === `${api}/mixtapes`);
     await builder.getByRole('button', { name: 'Publish mixtape (2)' }).click();
-    expect((await post).postDataJSON()).toEqual({ title: 'Fresh Mix', desc: '', smols: ['smol-minted', 'smol-2take'] });
+    expect((await post).postDataJSON()).toEqual({ title: 'Fresh Mix', desc: '', smols: ['smol-minted', 'smol-2take'], clearDraft: true });
     await expect(page).toHaveURL('/mixtapes/fixture-mixtape');
   });
 });
@@ -568,11 +574,11 @@ test.describe('Owner editing and concurrent changes', () => {
     await expect(undoToast).toHaveCount(0);
     await expect(builder.getByText('3 songs selected')).toBeVisible();
     await expect(builder.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-    const slots = await page.evaluate(() => ({
-      draft: JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}').tracks?.map((t: { id: string }) => t.id),
-      edit: (JSON.parse(localStorage.getItem('smol:mixtape-edit:CMIXOWNERD2') || '{}') as { tracks?: { id: string }[] }).tracks?.map((t) => t.id),
-    }));
-    expect(slots).toEqual({ draft: ['first-smol'], edit: ['first-smol', 'second-smol', 'third-smol'] });
+    await expect.poll(async () => (await getServerDraft(page)).Smols.map((t) => t.Id)).toEqual(['first-smol']);
+    const editTrackIds = await page.evaluate(() =>
+      (JSON.parse(localStorage.getItem('smol:mixtape-edit:CMIXOWNERD2') || '{}') as { tracks?: { id: string }[] }).tracks?.map((t) => t.id)
+    );
+    expect(editTrackIds).toEqual(['first-smol', 'second-smol', 'third-smol']);
   });
 
   test('409 concurrent_delete closes the edit (no Load latest), and the toast Load latest clears the banner', async ({ page, context }) => {
@@ -784,7 +790,7 @@ test.describe('Owner editing and concurrent changes', () => {
     await expect(builder.getByRole('alert')).toContainText('changed while it was being published');
     await builder.getByRole('button', { name: 'Review it' }).click();
     await expect(page).toHaveURL(new RegExp(`/mixtapes/${id('night-drive')}$`));
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}').tracks?.length)).toBe(2);
+    expect((await getServerDraft(page)).Smols.length).toBe(2);
   });
 });
 
@@ -1014,6 +1020,7 @@ test.describe('Desktop builder submission and focus', () => {
     release();
     expect((await post).postDataJSON().smols).toEqual(['smol-minted']);
     await expect(page).toHaveURL('/mixtapes/fixture-mixtape');
+    await expect.poll(async () => (await getServerDraft(page)).Smols.length).toBe(0);
     expect(await page.evaluate(() => localStorage.getItem('smol:mixtape-draft'))).toBeNull();
   });
 
@@ -1091,15 +1098,15 @@ test.describe('Shared drafts, stale merges, and access recovery', () => {
     await openDialog(page).getByRole('button', { name: 'Publish mixtape (1)' }).click();
     await post;
 
-    // Tab B adds a song to the same durable draft while A's POST is in flight.
+    // Tab B adds a song to the same server cart while A's POST is in flight.
     await tabB.getByRole('button', { name: 'Add Second Track to mixtape' }).click();
-    await expect.poll(() => tabB.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}').tracks?.length)).toBe(2);
+    await expect.poll(async () => (await getServerDraft(tabB)).Smols.length).toBe(2);
 
     release();
     await expect(page).toHaveURL('/mixtapes/fixture-mixtape');
     await expect(toasts(page).filter({ hasText: 'Your draft has newer changes' })).toBeVisible();
-    const durable = await page.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || 'null'));
-    expect(durable?.tracks?.map((t: { id: string }) => t.id)).toEqual(['smol-minted', 'second-smol']);
+    const durable = await getServerDraft(page);
+    expect(durable.Smols.map((t) => t.Id)).toEqual(['smol-minted', 'second-smol']);
     await tabB.close();
   });
 
@@ -1353,38 +1360,29 @@ test.describe('Saving after switching draft slots on desktop', () => {
 
     // While the GET is in flight, add a song from the page (non-modal panel) to the Create draft.
     await page.locator('main').getByRole('button', { name: 'Add Starlight Mint Anthem to mixtape' }).click();
-    await expect
-      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || '{}').tracks?.length))
-      .toBe(3);
+    await expect.poll(async () => (await getServerDraft(page)).Smols.length).toBe(3);
 
     release();
     await expect(builder.getByRole('heading', { name: 'Editing · Creasy Drops' })).toBeVisible();
     await builder.getByLabel('Title').fill('Creasy Drops (A)');
     await builder.getByRole('button', { name: 'Save changes' }).click();
     await expect(toasts(page).filter({ hasText: 'Saved "Creasy Drops (A)".' })).toBeVisible();
-    const durable = await page.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || 'null'));
-    expect(durable?.tracks?.map((t: { id: string }) => t.id)).toEqual(['first-smol', 'second-smol', 'smol-minted']);
+    const durable = await getServerDraft(page);
+    expect(durable.Smols.map((t) => t.Id)).toEqual(['first-smol', 'second-smol', 'smol-minted']);
   });
 });
 
 test.describe('Switching draft slots with a private song', () => {
   test('"Edit instead" that skips a private draft song never consumes the Create draft on Save', async ({ page, context }) => {
     await signInAs(context, 't1');
-    await page.goto('/');
-    await page.evaluate(() => {
-      const track = (id: string, title: string, isPublic: 0 | 1) => ({ id, title, coverUrl: null, creator: null, public: isPublic });
-      localStorage.setItem(
-        'smol:mixtape-draft',
-        JSON.stringify({
-          draftId: 'draft-private',
-          title: 'Creasy again',
-          description: '',
-          tracks: [track('first-smol', 'First Track', 1), track('second-smol', 'Second Track', 1), track('smol-minted', 'Starlight Mint Anthem', 0)],
-          updatedAt: new Date().toISOString(),
-        })
-      );
+    await seedDraft(page, {
+      title: 'Creasy again',
+      tracks: [
+        { id: 'first-smol', title: 'First Track' },
+        { id: 'second-smol', title: 'Second Track' },
+        { id: 'smol-private', title: 'Private Song' },
+      ],
     });
-    await page.reload();
     await page.getByRole('button', { name: 'Open mixtape draft (3)' }).click();
     const builder = openDialog(page);
     await builder.getByRole('button', { name: 'Edit "Creasy Drops" instead' }).click();
@@ -1393,12 +1391,38 @@ test.describe('Switching draft slots with a private song', () => {
     await builder.getByRole('button', { name: 'Save changes' }).click();
     await expect(toasts(page).filter({ hasText: 'Saved "Creasy Drops (T)".' })).toBeVisible();
 
-    const durable = await page.evaluate(() => JSON.parse(localStorage.getItem('smol:mixtape-draft') || 'null'));
-    expect(durable?.tracks?.map((t: { id: string; public?: number }) => [t.id, t.public])).toEqual([
+    const durable = await getServerDraft(page);
+    expect(durable.Smols.map((t) => [t.Id, t.Public])).toEqual([
       ['first-smol', 1],
       ['second-smol', 1],
-      ['smol-minted', 0],
+      ['smol-private', 0],
     ]);
     await expect(page.getByRole('button', { name: 'Open mixtape draft (3)' })).toBeVisible();
+  });
+
+  test('two open tabs adding different songs merge in the server cart and sync via BroadcastChannel', async ({ page, context }) => {
+    await signInAs(context, 'u1');
+    await page.goto('/');
+    const tabB = await context.newPage();
+    await tabB.goto('/');
+
+    // Tab A starts a mixtape and adds First Track.
+    await page.getByRole('button', { name: 'You and library' }).click();
+    await openDialog(page, 'Your library').getByRole('button', { name: 'New mixtape' }).click();
+    await openDialog(page).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Add First Track to mixtape' }).click();
+    await expect(page.getByRole('button', { name: 'Open mixtape draft (1)' })).toBeVisible();
+
+    // Tab B receives the BroadcastChannel update and sees count (1), then adds Second Track.
+    await expect(tabB.getByRole('button', { name: 'Open mixtape draft (1)' })).toBeVisible();
+    await tabB.getByRole('button', { name: 'Add Second Track to mixtape' }).click();
+    await expect(tabB.getByRole('button', { name: 'Open mixtape draft (2)' })).toBeVisible();
+
+    // Tab A receives Tab B's add immediately without overwriting or reloading.
+    await expect(page.getByRole('button', { name: 'Open mixtape draft (2)' })).toBeVisible();
+    const serverDraft = await getServerDraft(page);
+    expect(serverDraft.Smols.map((t) => t.Id)).toEqual(['first-smol', 'second-smol']);
+    expect(await page.evaluate(() => localStorage.getItem('smol:mixtape-draft'))).toBeNull();
+    await tabB.close();
   });
 });

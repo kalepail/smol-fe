@@ -69,7 +69,7 @@
   <p class="text-xs leading-relaxed text-ink-3">
     {mode === 'edit'
       ? 'Your changes are kept on this device until you save.'
-      : 'Autosaved on this device until you publish.'}
+      : 'Saved to your account across devices.'}
   </p>
 
   {#if statusMessage}

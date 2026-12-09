@@ -13,6 +13,7 @@
     closeMixtapeSheet,
     setMixtapeSheetView,
     clearDraft,
+    flushPendingDraftSync,
     getSnapshotDraft,
     updateTrackVisibility,
   } from '../../stores/mixtape.svelte';
@@ -270,7 +271,7 @@
       if (mergeFrom) return `${songs} · Adding songs from "${mergeFrom.title}" (it will be kept)`;
       return `${songs} · ${isDirty ? 'Unsaved changes' : status}`;
     }
-    return trackCount > 0 ? `${songs} · Saved on this device` : 'Saved on this device';
+    return trackCount > 0 ? `${songs} · Synced to your account` : 'Synced to your account';
   });
 
   function resetStatus() {
@@ -314,7 +315,7 @@
     const name = mixtapeDraftState.title.trim() || 'current mixtape draft';
     const confirmed = await confirmAction({
       title: `Discard "${name}"?`,
-      message: 'This clears all tracks, title, and description from your local draft.',
+      message: 'This clears all tracks, title, and description from your mixtape draft.',
       confirmLabel: 'Discard draft',
       destructive: true,
     });
@@ -340,6 +341,7 @@
     try {
       let published;
       try {
+        await flushPendingDraftSync();
         published = await publishingHook.publish(submitted, updateTrackVisibility);
       } finally {
         setCreatePublishing(null);
@@ -351,9 +353,9 @@
         );
       }
 
-      // Only consume the draft if BOTH the durable (cross-tab) copy and this tab's copy are still
-      // exactly what was published; a newer draft (e.g. a song added in another tab) is kept.
-      if (consumePublishedDraft(submitted) === 'kept') {
+      // Only consume the draft if the server cart (which another tab/device may have changed while
+      // the POST was in flight) and this tab's copy are still what was published.
+      if (consumePublishedDraft(submitted, { draftCleared: published.draftCleared, draft: published.draft }) === 'kept') {
         closeMixtapeSheet();
         invalidateMyMixtapes([published.id]);
         toast.info(`Published "${title}". Your draft has newer changes (maybe from another tab), so it was kept.`, {

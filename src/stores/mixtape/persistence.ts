@@ -1,35 +1,8 @@
-import type { MixtapeDraft, MixtapeTrack } from '../../types/domain';
-import { parseEditSession, parseTracks, type MixtapeEditSession } from './operations.ts';
+import { parseEditSession, type MixtapeEditSession } from './operations.ts';
 import * as storage from '../../services/localStorage.ts';
 
-/** Create slot (unchanged key + shape since Report 19). */
-const STORAGE_KEY = 'smol:mixtape-draft';
 /** Edit slot (Report 24 §4): the published mixtape currently being edited. */
 const EDIT_STORAGE_KEY = 'smol:mixtape-edit';
-
-export function persistDraft(draft: MixtapeDraft) {
-  storage.setItem(STORAGE_KEY, draft);
-}
-
-export function loadDraftFromStorage(): MixtapeDraft | null {
-  const parsed = storage.getItem<Partial<MixtapeDraft>>(STORAGE_KEY);
-
-  if (!parsed || typeof parsed !== 'object') {
-    return null;
-  }
-
-  return {
-    draftId: typeof parsed.draftId === 'string' ? parsed.draftId : '',
-    title: typeof parsed.title === 'string' ? parsed.title : '',
-    description: typeof parsed.description === 'string' ? parsed.description : '',
-    tracks: parseTracks(parsed.tracks),
-    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-  };
-}
-
-export function removeDraftFromStorage() {
-  storage.removeItem(STORAGE_KEY);
-}
 
 /**
  * Each owner's edit slot lives under ITS OWN key (25d pass 2 P1-4), so tabs signed

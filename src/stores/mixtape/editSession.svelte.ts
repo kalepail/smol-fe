@@ -4,9 +4,10 @@
  * loaded code (builder sheet, lifecycle actions) so none of it ships in the Home bundle.
  */
 import type { MixtapeDraft, MixtapeTrack } from '../../types/domain';
+import type { MixtapeDraftPayload } from '../../services/api/mixtapeDraft';
 import { userState } from '../user.svelte';
 import { toast } from '../toast.svelte';
-import { loadDraftFromStorage, loadEditSlot, persistDraft, persistEditSlot } from './persistence';
+import { loadEditSlot, persistEditSlot } from './persistence';
 import {
   dedupeTracks,
   draftPayloadKey,
@@ -15,6 +16,7 @@ import {
   type MixtapeEditSession,
 } from './operations';
 import {
+  applyDraftPayload,
   clearDraft,
   currentEdit,
   editIsLocked,
@@ -29,31 +31,32 @@ import {
 } from './state.svelte';
 
 /**
- * After a successful create POST: consume the draft ONLY if the durable copy (which another tab
- * may have changed while the POST was in flight) and this tab's copy are still exactly the
- * published payload (25d pass 3 P1-3). Otherwise the newer durable draft is kept and shown.
+ * After a successful create POST: use the server's `draftCleared` / `draft` response when present
+ * (so a song added in another tab/device while the POST was in flight is preserved and loaded here).
  */
-export function consumePublishedDraft(submitted: MixtapeDraft): 'cleared' | 'kept' {
-  return consumeDraftIfUnchanged(draftPayloadKey(submitted));
+export function consumePublishedDraft(
+  submitted: MixtapeDraft,
+  serverResult?: { draftCleared?: boolean; draft?: MixtapeDraftPayload }
+): 'cleared' | 'kept' {
+  const owner = userState.contractId;
+  if (serverResult?.draftCleared === false && serverResult.draft && owner) {
+    applyDraftPayload(owner, serverResult.draft, { broadcast: true });
+    return 'kept';
+  }
+  if (draftPayloadKey(mixtapeDraftState) !== draftPayloadKey(submitted)) {
+    return 'kept';
+  }
+  // Server already cleared MixtapeDrafts when draftCleared === true; only hit DELETE if older BE.
+  clearDraft({ sync: serverResult?.draftCleared !== true });
+  return 'cleared';
 }
 
 /**
- * Consume the create draft only while BOTH its durable copy and this tab's copy still have the
- * given normalized payload. A newer durable draft (e.g. a song added in another tab) is kept and
- * loaded here instead. Used after a create POST and after an "Edit X instead" save (pass 4 P1-2).
+ * Consume the create draft after an "Edit X instead" save only while it still matches
+ * the payload that was moved into the edit.
  */
 export function consumeDraftIfUnchanged(published: string): 'cleared' | 'kept' {
-  const durable = loadDraftFromStorage();
-  if (durable && draftPayloadKey(durable) !== published) {
-    mixtapeDraftState.draftId = durable.draftId || mixtapeDraftState.draftId;
-    mixtapeDraftState.title = durable.title;
-    mixtapeDraftState.description = durable.description;
-    mixtapeDraftState.tracks = durable.tracks;
-    mixtapeDraftState.updatedAt = durable.updatedAt;
-    return 'kept';
-  }
   if (draftPayloadKey(mixtapeDraftState) !== published) {
-    persistDraft(mixtapeDraftState);
     return 'kept';
   }
   clearDraft();

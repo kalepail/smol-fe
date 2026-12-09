@@ -5,7 +5,7 @@
 // spec files (and /__reset from other suites) never disturb each other.
 // Visibility is DERIVED with the very same Tier 1 classifier the FE mirrors
 // from smol-workflow (Node strips the TS types natively).
-import { classifyOwnerMixtapes } from '../../src/utils/mixtapeVisibility.ts';
+import { classifyOwnerMixtapes, normalizeMixtapeText } from '../../src/utils/mixtapeVisibility.ts';
 import { CHAIN_OWNER, CHAIN_TAG, CHAIN_TRACK_INDEXED, chainTracks } from './ownerChain.mjs';
 
 export const OWNER_PREFIX = 'CMIXOWNER';
@@ -25,8 +25,48 @@ export function registerCatalog(tracks) {
 }
 
 const cohorts = new Map(); // tag -> Map(id -> row)
+const drafts = new Map(); // owner -> { Title, Desc, Smols: string[], Updated_At }
 export let lastMixtapeBody = null;
 export let mutationLog = [];
+
+export function resetNonOwnerDrafts() {
+  for (const owner of [...drafts.keys()]) {
+    if (!owner.startsWith(OWNER_PREFIX) && !owner.startsWith('CFIXTUREMIXTAPE')) drafts.delete(owner);
+  }
+}
+
+function draftViewFor(owner) {
+  const row = drafts.get(owner);
+  if (!row) return { Title: '', Desc: '', Smols: [], Updated_At: null };
+  const smols = row.Smols.map((id) => catalog.get(id))
+    .filter(Boolean)
+    .map((t) => ({ Id: t.Id, Title: t.Title, Address: t.Address, Public: t.Public === 0 ? 0 : 1 }));
+  return { Title: row.Title, Desc: row.Desc, Smols: smols, Updated_At: row.Updated_At };
+}
+
+function pruneIfEmpty(owner) {
+  const row = drafts.get(owner);
+  if (row && !row.Title && !row.Desc && row.Smols.length === 0) drafts.delete(owner);
+}
+
+function maybeClearDraftOnPublish(owner, body) {
+  if (!owner || body?.clearDraft !== true) return null;
+  const row = drafts.get(owner);
+  if (!row) return { draftCleared: true, draft: { Title: '', Desc: '', Smols: [], Updated_At: null } };
+  const publishedTitle = typeof body.title === 'string' ? body.title : '';
+  const publishedDesc = typeof body.desc === 'string' ? body.desc : '';
+  const publishedSmols = Array.isArray(body.smols) ? body.smols.join(',') : '';
+  const draftEffectiveTitle = row.Title.trim() || 'Untitled mixtape';
+  const same =
+    row.Smols.join(',') === publishedSmols &&
+    normalizeMixtapeText(draftEffectiveTitle) === normalizeMixtapeText(publishedTitle) &&
+    normalizeMixtapeText(row.Desc) === normalizeMixtapeText(publishedDesc);
+  if (same) {
+    drafts.delete(owner);
+    return { draftCleared: true, draft: { Title: '', Desc: '', Smols: [], Updated_At: null } };
+  }
+  return { draftCleared: false, draft: draftViewFor(owner) };
+}
 
 function now() {
   return new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -165,8 +205,79 @@ export async function handleOwnerRoute(req, res, path, headers) {
   };
 
   if (req.method === 'POST' && path === '/mixtapes') {
+    const sub = sessionSub(req);
     lastMixtapeBody = await readBody(req);
-    return json(201, { id: 'fixture-mixtape', visibility: 'public', hiddenReason: null, relatedMixtapeId: null, relatedMixtapeTitle: null, advice: null, revision: 1 });
+    const cleared = maybeClearDraftOnPublish(sub, lastMixtapeBody);
+    return json(201, {
+      id: 'fixture-mixtape',
+      visibility: 'public',
+      hiddenReason: null,
+      relatedMixtapeId: null,
+      relatedMixtapeTitle: null,
+      advice: null,
+      revision: 1,
+      ...(cleared ?? {}),
+    });
+  }
+
+  if (path === '/mixtapes/draft' || path.startsWith('/mixtapes/draft/')) {
+    const sub = sessionSub(req);
+    if (!sub) return text(401, 'User session required');
+
+    if (path === '/mixtapes/draft' && req.method === 'GET') {
+      return json(200, draftViewFor(sub));
+    }
+    if (path === '/mixtapes/draft' && req.method === 'DELETE') {
+      drafts.delete(sub);
+      return json(200, { cleared: true, draft: draftViewFor(sub) });
+    }
+    if (path === '/mixtapes/draft' && req.method === 'PATCH') {
+      const body = await readBody(req);
+      if (!body || (body.title === undefined && body.desc === undefined && body.smols === undefined)) {
+        return text(400, 'Nothing to update');
+      }
+      const existing = drafts.get(sub) ?? { Title: '', Desc: '', Smols: [], Updated_At: now() };
+      if (body.title !== undefined) existing.Title = typeof body.title === 'string' ? body.title : '';
+      if (body.desc !== undefined) existing.Desc = typeof body.desc === 'string' ? body.desc : '';
+      if (body.smols !== undefined) existing.Smols = Array.isArray(body.smols) ? [...new Set(body.smols)] : [];
+      existing.Updated_At = now();
+      drafts.set(sub, existing);
+      pruneIfEmpty(sub);
+      return json(200, { draft: draftViewFor(sub) });
+    }
+    if (path === '/mixtapes/draft/tracks' && req.method === 'POST') {
+      const body = await readBody(req);
+      const smolId = typeof body?.smolId === 'string' ? body.smolId.trim() : '';
+      if (!smolId || !isPublic(smolId)) return text(400, 'Mixtapes can only include public smols');
+      const existing = drafts.get(sub) ?? { Title: '', Desc: '', Smols: [], Updated_At: now() };
+      let added = false;
+      if (!existing.Smols.includes(smolId)) {
+        if (existing.Smols.length >= MAX_SMOLS) return text(400, `Max ${MAX_SMOLS} smols per mixtape`);
+        const idx = typeof body?.index === 'number' && Number.isInteger(body.index) && body.index >= 0
+          ? Math.min(body.index, existing.Smols.length)
+          : existing.Smols.length;
+        existing.Smols.splice(idx, 0, smolId);
+        existing.Updated_At = now();
+        drafts.set(sub, existing);
+        added = true;
+      }
+      return json(200, { draft: draftViewFor(sub), added });
+    }
+    const delMatch = /^\/mixtapes\/draft\/tracks\/([^/]+)$/.exec(path);
+    if (delMatch && req.method === 'DELETE') {
+      const smolId = decodeURIComponent(delMatch[1]);
+      const existing = drafts.get(sub);
+      let removed = false;
+      if (existing) {
+        const before = existing.Smols.length;
+        existing.Smols = existing.Smols.filter((id) => id !== smolId);
+        removed = existing.Smols.length !== before;
+        if (removed) existing.Updated_At = now();
+        pruneIfEmpty(sub);
+      }
+      return json(200, { draft: draftViewFor(sub), removed });
+    }
+    return text(405, 'Method not allowed');
   }
 
   if (path === '/mixtapes/mine' && req.method === 'GET') {

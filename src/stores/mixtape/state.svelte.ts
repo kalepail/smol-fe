@@ -2,10 +2,18 @@ import type { MixtapeDraft, MixtapeTrack, Smol } from '../../types/domain';
 import { toMixtapeTrack } from '../../utils/track';
 import { dismissToastsByTag, toast } from '../toast.svelte';
 import { userState } from '../user.svelte';
+import { openAuthSheet } from '../authSheet.svelte';
+import { createLatestGate } from '../../utils/latestRequest';
 import {
-  persistDraft,
-  loadDraftFromStorage,
-  removeDraftFromStorage,
+  addMixtapeDraftTrack,
+  deleteMixtapeDraft,
+  fetchMixtapeDraft,
+  isDraftAuthError,
+  patchMixtapeDraft,
+  removeMixtapeDraftTrack,
+  type MixtapeDraftPayload,
+} from '../../services/api/mixtapeDraft';
+import {
   persistEditSlot,
   loadEditSlot,
   loadEditSlotsFromStorage,
@@ -19,7 +27,6 @@ import {
   addTrackToArray,
   removeTrackFromArray,
   isEditSessionDirty,
-  draftPayloadKey,
   type AddTrackResult,
   type MixtapeEditSession,
   type MergeSourceSnapshot,
@@ -28,24 +35,16 @@ import {
 export type { AddTrackResult, MixtapeEditSession, MergeSourceSnapshot };
 export type MixtapeSheetView = 'builder' | 'picker';
 
-const initialDraft = loadDraftFromStorage() || emptyDraft();
-
 /**
- * Core (every page) part of the two-slot builder store. The edit lifecycle (start / save /
- * finish / rebase / publish lock) lives in ./editSession.svelte.ts, which ONLY lazily loaded
- * code imports, so the Home bundle carries just what feed adds and the mini-bar need.
- * `editSlots`, `currentEdit`, `persistOwner`, … are exported for that module only — the
- * barrel (./index.ts) does not re-export them.
+ * Core (every page) part of the two-slot builder store.
  *
- * Two-slot builder sessions (Report 24 §4):
- *   create → `mixtapeDraftState` (key `smol:mixtape-draft`, unchanged shape)
- *   edit   → one slot PER OWNER (key `smol:mixtape-edit`, keyed by creator)
+ * Two-slot builder sessions:
+ *   create → `mixtapeDraftState` (server-backed per-user cart via `/mixtapes/draft`, zero localStorage)
+ *   edit   → one slot PER OWNER (key `smol:mixtape-edit:<owner>`, keyed by creator)
  * Every builder op targets `active = edit ?? create`, where `edit` is only ever
- * the signed-in account's own slot: account B can never see, open, change or
- * delete account A's unsaved edit (25d P1-2). The create draft is never touched
- * by an edit: it is simply parked while an edit is open.
+ * the signed-in account's own slot.
  */
-export const mixtapeDraftState = $state<MixtapeDraft>(initialDraft);
+export const mixtapeDraftState = $state<MixtapeDraft>(emptyDraft());
 
 export const editSlots = $state<{ byOwner: Record<string, MixtapeEditSession> }>({
   byOwner: loadEditSlotsFromStorage(),
@@ -109,46 +108,260 @@ export const mixtapeSheetState = $state<{
   browsingDraft: false,
 });
 
-let persistTimer: ReturnType<typeof setTimeout> | null = null;
+// ---------------------------------------------------------------------------
+// Server-backed cart state, mutation queue, and cross-tab BroadcastChannel
+// ---------------------------------------------------------------------------
+
+const DRAFT_CHANNEL_NAME = 'smol:mixtape-draft';
+let draftChannel: BroadcastChannel | null = null;
+
+function getDraftChannel(): BroadcastChannel | null {
+  if (draftChannel || typeof BroadcastChannel === 'undefined') return draftChannel;
+  try {
+    draftChannel = new BroadcastChannel(DRAFT_CHANNEL_NAME);
+    draftChannel.addEventListener('message', (event: MessageEvent) => {
+      const data = event.data as { type?: string; owner?: string; draft?: MixtapeDraftPayload } | null;
+      if (!data || data.type !== 'draft' || !data.owner || !data.draft) return;
+      if (userState.contractId !== data.owner) return;
+      if (inFlightMutations > 0) return;
+      applyDraftPayload(data.owner, data.draft, { broadcast: false });
+    });
+  } catch {
+    draftChannel = null;
+  }
+  return draftChannel;
+}
+
+function broadcastDraft(owner: string, draft: MixtapeDraftPayload) {
+  try {
+    getDraftChannel()?.postMessage({ type: 'draft', owner, draft });
+  } catch {
+    // Ignore BroadcastChannel errors (e.g. private browsing restrictions).
+  }
+}
+
+let draftOwner: string | null = null;
+let draftLoaded = false;
+let inflightLoad: Promise<void> | null = null;
+const loadGate = createLatestGate();
+
+let inFlightMutations = 0;
+let mutationChain: Promise<void> = Promise.resolve();
+
+let editPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let metaSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingMetaPatch: { title?: string; desc?: string } = {};
 let rapidAddCount = 0;
 let rapidAddResetTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Persist ONE owner's slot under its own key (never the other accounts'). */
+function clearLocalDraftState() {
+  const fresh = emptyDraft();
+  mixtapeDraftState.draftId = fresh.draftId;
+  mixtapeDraftState.title = fresh.title;
+  mixtapeDraftState.description = fresh.description;
+  mixtapeDraftState.tracks = fresh.tracks;
+  mixtapeDraftState.updatedAt = fresh.updatedAt;
+  if (!currentEdit()) mixtapeSheetState.browsingDraft = false;
+}
+
+function cancelPendingMetaPatch() {
+  if (metaSyncTimer) {
+    clearTimeout(metaSyncTimer);
+    metaSyncTimer = null;
+  }
+  pendingMetaPatch = {};
+}
+
+export function applyDraftPayload(
+  owner: string,
+  payload: MixtapeDraftPayload,
+  options: { broadcast?: boolean; preservePendingMeta?: boolean } = {}
+) {
+  if (userState.contractId !== owner) return;
+  const hadContent = hasLocalDraftContent();
+  draftOwner = owner;
+  draftLoaded = true;
+  const keepTitle = options.preservePendingMeta && pendingMetaPatch.title !== undefined;
+  const keepDesc = options.preservePendingMeta && pendingMetaPatch.desc !== undefined;
+  if (!keepTitle) mixtapeDraftState.title = payload.title;
+  if (!keepDesc) mixtapeDraftState.description = payload.description;
+  mixtapeDraftState.tracks = dedupeTracks(payload.tracks);
+  mixtapeDraftState.updatedAt = payload.updatedAt;
+  if (
+    hadContent &&
+    !mixtapeDraftState.title.trim() &&
+    !mixtapeDraftState.description.trim() &&
+    mixtapeDraftState.tracks.length === 0 &&
+    !currentEdit()
+  ) {
+    mixtapeSheetState.browsingDraft = false;
+  }
+  if (options.broadcast) {
+    broadcastDraft(owner, {
+      title: mixtapeDraftState.title,
+      description: mixtapeDraftState.description,
+      tracks: mixtapeDraftState.tracks.map((track) => ({ ...track })),
+      updatedAt: mixtapeDraftState.updatedAt,
+    });
+  }
+}
+
+export function resetMixtapeDraftState() {
+  loadGate.reset();
+  inflightLoad = null;
+  draftOwner = null;
+  draftLoaded = false;
+  cancelPendingMetaPatch();
+  resetRapidAddCounter();
+  dismissToastsByTag('mixtape-remove');
+  clearLocalDraftState();
+}
+
+/**
+ * Hydrate the signed-in user's server-backed mixtape cart (GET /mixtapes/draft).
+ * Safe to call repeatedly: dedupes in-flight loads and clears state on sign-out.
+ */
+export async function loadMixtapeDraft(options: { force?: boolean } = {}): Promise<void> {
+  const owner = userState.contractId;
+  if (!owner) {
+    if (draftOwner !== null || hasLocalDraftContent()) resetMixtapeDraftState();
+    return;
+  }
+  if (draftOwner !== owner) {
+    resetMixtapeDraftState();
+    draftOwner = owner;
+  }
+  if (draftLoaded && !options.force) return;
+  if (inflightLoad && !options.force) return inflightLoad;
+  if (inFlightMutations > 0) return;
+
+  const run = loadGate.begin();
+  const request = fetchMixtapeDraft()
+    .then((payload) => {
+      if (!loadGate.isCurrent(run) || userState.contractId !== owner || inFlightMutations > 0) return;
+      applyDraftPayload(owner, payload, { broadcast: false, preservePendingMeta: true });
+    })
+    .catch((error) => {
+      if (!loadGate.isCurrent(run) || userState.contractId !== owner) return;
+      if (isDraftAuthError(error)) resetMixtapeDraftState();
+    })
+    .finally(() => {
+      if (inflightLoad === request) inflightLoad = null;
+    });
+
+  inflightLoad = request;
+  return request;
+}
+
+function hasLocalDraftContent(): boolean {
+  return Boolean(
+    mixtapeDraftState.title.trim() ||
+      mixtapeDraftState.description.trim() ||
+      mixtapeDraftState.tracks.length > 0
+  );
+}
+
+function requireSignedInForDraft(): string | null {
+  const owner = userState.contractId;
+  if (owner) return owner;
+  openAuthSheet('signin', 'Sign in to create and save mixtapes.');
+  return null;
+}
+
+function enqueueCartMutation(
+  owner: string,
+  work: () => Promise<MixtapeDraftPayload | null>,
+  onError?: (error: unknown) => void
+): Promise<void> {
+  inFlightMutations += 1;
+  // Invalidate any in-flight GET so it cannot clobber this mutation.
+  loadGate.reset();
+  const next = mutationChain
+    .catch(() => {})
+    .then(async () => {
+      if (userState.contractId !== owner) return;
+      try {
+        const draft = await work();
+        if (draft && userState.contractId === owner && inFlightMutations === 1) {
+          applyDraftPayload(owner, draft, { broadcast: true, preservePendingMeta: true });
+        }
+      } catch (error) {
+        if (userState.contractId !== owner) return;
+        if (isDraftAuthError(error)) {
+          resetMixtapeDraftState();
+          openAuthSheet('signin', 'Your session expired. Sign in again to edit your mixtape draft.');
+          return;
+        }
+        onError?.(error);
+        // Reconcile back to server truth on failure once queue drains.
+        if (inFlightMutations === 1) void loadMixtapeDraft({ force: true });
+      }
+    })
+    .finally(() => {
+      inFlightMutations = Math.max(0, inFlightMutations - 1);
+    });
+  mutationChain = next;
+  return next;
+}
+
+/** Flush any debounced title/description PATCH to the server (awaited before publish or on pagehide). */
+export async function flushPendingDraftSync(options: { keepalive?: boolean } = {}): Promise<void> {
+  if (metaSyncTimer) {
+    clearTimeout(metaSyncTimer);
+    metaSyncTimer = null;
+  }
+  const owner = userState.contractId;
+  const patch = pendingMetaPatch;
+  pendingMetaPatch = {};
+  if (owner && (patch.title !== undefined || patch.desc !== undefined)) {
+    await enqueueCartMutation(owner, () => patchMixtapeDraft(patch, { keepalive: options.keepalive }));
+    return;
+  }
+  if (!options.keepalive) await mutationChain.catch(() => {});
+}
+
+function scheduleMetaSync() {
+  if (metaSyncTimer) clearTimeout(metaSyncTimer);
+  metaSyncTimer = setTimeout(() => {
+    metaSyncTimer = null;
+    void flushPendingDraftSync();
+  }, 350);
+}
+
+/** Persist ONE owner's edit slot under its own key (never the other accounts'). */
 export function persistOwner(owner: string) {
   persistEditSlot(owner, editSlots.byOwner[owner] ?? null);
 }
 
-function persistActive() {
-  const edit = currentEdit();
-  if (edit) persistOwner(edit.creator);
-  else persistDraft(mixtapeDraftState);
-}
-
-function schedulePersistDraft() {
-  if (persistTimer) clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    persistTimer = null;
-    persistActive();
+function schedulePersistEdit() {
+  if (editPersistTimer) clearTimeout(editPersistTimer);
+  editPersistTimer = setTimeout(() => {
+    editPersistTimer = null;
+    const edit = currentEdit();
+    if (edit) persistOwner(edit.creator);
   }, 250);
 }
 
-function flushPersistDraft() {
-  if (persistTimer) {
-    clearTimeout(persistTimer);
-    persistTimer = null;
+function flushPersistEdit() {
+  if (editPersistTimer) {
+    clearTimeout(editPersistTimer);
+    editPersistTimer = null;
   }
-  persistActive();
+  const edit = currentEdit();
+  if (edit) persistOwner(edit.creator);
 }
 
-/** Flush any pending debounced write before the active slot changes. */
+/** Flush any pending debounced write (edit slot localStorage + server cart metadata). */
 export function flushPendingPersist() {
-  if (persistTimer) flushPersistDraft();
+  if (editPersistTimer) flushPersistEdit();
+  if (metaSyncTimer || pendingMetaPatch.title !== undefined || pendingMetaPatch.desc !== undefined) {
+    void flushPendingDraftSync();
+  }
 }
 
-// Never lose the last keystrokes of a title/description to the debounce on reload/close.
 if (typeof window !== 'undefined') {
-  // Another tab parked an edit for an account this tab has no slot for: adopt it (read-only merge;
-  // a slot this tab holds is never overwritten from outside).
+  getDraftChannel();
+  // Another tab parked an edit for an account this tab has no slot for: adopt it.
   window.addEventListener('storage', (event) => {
     if (!event.key?.startsWith(EDIT_KEY_PREFIX)) return;
     const owner = event.key.slice(EDIT_KEY_PREFIX.length);
@@ -156,9 +369,17 @@ if (typeof window !== 'undefined') {
     const session = loadEditSlot(owner);
     if (session) editSlots.byOwner[owner] = session;
   });
-  window.addEventListener('pagehide', flushPendingPersist);
+  window.addEventListener('pagehide', () => {
+    if (editPersistTimer) flushPersistEdit();
+    void flushPendingDraftSync({ keepalive: true });
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPendingPersist();
+    if (document.visibilityState === 'hidden') {
+      if (editPersistTimer) flushPersistEdit();
+      void flushPendingDraftSync({ keepalive: true });
+    } else if (document.visibilityState === 'visible' && userState.contractId) {
+      void loadMixtapeDraft({ force: true });
+    }
   });
 }
 
@@ -178,9 +399,10 @@ export function onSlotSwitch() {
 
 const hasContentDerived = $derived(
   Boolean(
-    mixtapeDraftState.title.trim() ||
-      mixtapeDraftState.description.trim() ||
-      mixtapeDraftState.tracks.length > 0
+    userState.contractId &&
+      (mixtapeDraftState.title.trim() ||
+        mixtapeDraftState.description.trim() ||
+        mixtapeDraftState.tracks.length > 0)
   )
 );
 
@@ -255,29 +477,62 @@ export const mixtapeTrackIds = {
 
 export function setTitle(title: string) {
   if (activeIsLocked()) return;
-  const session = activeSession();
-  session.title = title;
-  session.updatedAt = new Date().toISOString();
-  schedulePersistDraft();
+  const edit = currentEdit();
+  if (edit) {
+    edit.title = title;
+    edit.updatedAt = new Date().toISOString();
+    schedulePersistEdit();
+    return;
+  }
+  const owner = requireSignedInForDraft();
+  if (!owner) return;
+  mixtapeDraftState.title = title;
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  pendingMetaPatch.title = title;
+  scheduleMetaSync();
 }
 
 export function setDescription(description: string) {
   if (activeIsLocked()) return;
-  const session = activeSession();
-  session.description = description;
-  session.updatedAt = new Date().toISOString();
-  schedulePersistDraft();
+  const edit = currentEdit();
+  if (edit) {
+    edit.description = description;
+    edit.updatedAt = new Date().toISOString();
+    schedulePersistEdit();
+    return;
+  }
+  const owner = requireSignedInForDraft();
+  if (!owner) return;
+  mixtapeDraftState.description = description;
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  pendingMetaPatch.desc = description;
+  scheduleMetaSync();
 }
 
 export function addTrack(track: MixtapeTrack): AddTrackResult {
   if (activeIsLocked()) return 'busy';
-  const session = activeSession();
-  const outcome = addTrackToArray(session.tracks, track);
+  const edit = currentEdit();
+  if (edit) {
+    const outcome = addTrackToArray(edit.tracks, track);
+    if (outcome.result !== 'added') return outcome.result;
+    edit.tracks = outcome.tracks;
+    edit.updatedAt = new Date().toISOString();
+    flushPersistEdit();
+    return 'added';
+  }
+
+  const owner = requireSignedInForDraft();
+  if (!owner) return 'auth';
+  const outcome = addTrackToArray(mixtapeDraftState.tracks, track);
   if (outcome.result !== 'added') return outcome.result;
 
-  session.tracks = outcome.tracks;
-  session.updatedAt = new Date().toISOString();
-  flushPersistDraft();
+  mixtapeDraftState.tracks = outcome.tracks;
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  void enqueueCartMutation(
+    owner,
+    async () => (await addMixtapeDraftTrack(track.id)).draft,
+    () => toast.error('Couldn’t save that song to your mixtape draft. Please try again.', { tag: 'mixtape-add' })
+  );
   return 'added';
 }
 
@@ -292,59 +547,107 @@ export function updateTrackVisibility(id: string, isPublic: 0 | 1) {
     session.updatedAt = new Date().toISOString();
     return true;
   };
-  if (update(mixtapeDraftState)) persistDraft(mixtapeDraftState);
+  update(mixtapeDraftState);
   const edit = currentEdit();
   if (edit && !editIsLocked(edit.creator, edit.mixtapeId) && update(edit)) persistOwner(edit.creator);
 }
 
 export function removeTrack(id: string): { track: MixtapeTrack; index: number } | null {
   if (activeIsLocked()) return null;
-  const session = activeSession();
-  const index = session.tracks.findIndex((track) => track.id === id);
+  const edit = currentEdit();
+  if (edit) {
+    const index = edit.tracks.findIndex((track) => track.id === id);
+    if (index === -1) return null;
+    const track = edit.tracks[index];
+    edit.tracks = removeTrackFromArray(edit.tracks, id);
+    edit.updatedAt = new Date().toISOString();
+    flushPersistEdit();
+    return { track, index };
+  }
+
+  const owner = userState.contractId;
+  if (!owner) return null;
+  const index = mixtapeDraftState.tracks.findIndex((track) => track.id === id);
   if (index === -1) return null;
 
-  const track = session.tracks[index];
-  session.tracks = removeTrackFromArray(session.tracks, id);
-  session.updatedAt = new Date().toISOString();
-  flushPersistDraft();
+  const track = mixtapeDraftState.tracks[index];
+  mixtapeDraftState.tracks = removeTrackFromArray(mixtapeDraftState.tracks, id);
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  void enqueueCartMutation(
+    owner,
+    async () => (await removeMixtapeDraftTrack(id)).draft,
+    () => toast.error('Couldn’t remove that song from your draft. Please try again.', { tag: 'mixtape-remove' })
+  );
   return { track, index };
 }
 
 export function moveTrack(fromIndex: number, toIndex: number): boolean {
   if (activeIsLocked()) return false;
-  const session = activeSession();
-  const newTracks = moveTrackInArray(session.tracks, fromIndex, toIndex);
+  const edit = currentEdit();
+  if (edit) {
+    const newTracks = moveTrackInArray(edit.tracks, fromIndex, toIndex);
+    if (!newTracks) return false;
+    edit.tracks = newTracks;
+    edit.updatedAt = new Date().toISOString();
+    flushPersistEdit();
+    return true;
+  }
+
+  const owner = userState.contractId;
+  if (!owner) return false;
+  const newTracks = moveTrackInArray(mixtapeDraftState.tracks, fromIndex, toIndex);
   if (!newTracks) return false;
 
-  session.tracks = newTracks;
-  session.updatedAt = new Date().toISOString();
-  flushPersistDraft();
+  mixtapeDraftState.tracks = newTracks;
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  const orderedIds = newTracks.map((track) => track.id);
+  void enqueueCartMutation(
+    owner,
+    () => patchMixtapeDraft({ smols: orderedIds }),
+    () => toast.error('Couldn’t save the new track order. Please try again.')
+  );
   return true;
 }
 
 export function setTracks(tracks: MixtapeTrack[]) {
   if (activeIsLocked()) return;
-  const session = activeSession();
-  session.tracks = dedupeTracks(tracks);
-  session.updatedAt = new Date().toISOString();
-  flushPersistDraft();
+  const edit = currentEdit();
+  if (edit) {
+    edit.tracks = dedupeTracks(tracks);
+    edit.updatedAt = new Date().toISOString();
+    flushPersistEdit();
+    return;
+  }
+
+  const owner = userState.contractId;
+  if (!owner) return;
+  const cleaned = dedupeTracks(tracks);
+  mixtapeDraftState.tracks = cleaned;
+  mixtapeDraftState.updatedAt = new Date().toISOString();
+  const orderedIds = cleaned.map((track) => track.id);
+  void enqueueCartMutation(owner, () => patchMixtapeDraft({ smols: orderedIds }));
 }
 
 /** Clears the CREATE slot only (Discard / after publish). An open edit is untouched. */
-export function clearDraft() {
-  flushPendingPersist();
+export function clearDraft(options: { sync?: boolean } = {}) {
+  cancelPendingMetaPatch();
   resetRapidAddCounter();
   dismissToastsByTag('mixtape-remove');
-  const newDraft = emptyDraft();
+  const owner = userState.contractId;
+  clearLocalDraftState();
+  if (!owner) return;
 
-  mixtapeDraftState.draftId = newDraft.draftId;
-  mixtapeDraftState.title = newDraft.title;
-  mixtapeDraftState.description = newDraft.description;
-  mixtapeDraftState.tracks = newDraft.tracks;
-  mixtapeDraftState.updatedAt = newDraft.updatedAt;
-  if (!currentEdit()) mixtapeSheetState.browsingDraft = false;
-
-  removeDraftFromStorage();
+  const emptyPayload: MixtapeDraftPayload = {
+    title: '',
+    description: '',
+    tracks: [],
+    updatedAt: mixtapeDraftState.updatedAt,
+  };
+  if (options.sync === false) {
+    broadcastDraft(owner, emptyPayload);
+    return;
+  }
+  void enqueueCartMutation(owner, () => deleteMixtapeDraft());
 }
 
 export function getSnapshotDraft(): MixtapeDraft {
@@ -358,11 +661,13 @@ export function getSnapshotDraft(): MixtapeDraft {
 }
 
 export function openMixtapeSheet(view: MixtapeSheetView = 'builder') {
+  if (!currentEdit() && !requireSignedInForDraft()) return;
   mixtapeSheetState.browsingDraft = true;
   mixtapeSheetState.view = view;
   dismissToastsByTag('mixtape-add');
   resetRapidAddCounter();
   mixtapeSheetState.open = true;
+  if (!currentEdit() && userState.contractId) void loadMixtapeDraft({ force: true });
 }
 
 export function closeMixtapeSheet() {
@@ -389,6 +694,8 @@ export function addToDraft(
 ): AddTrackResult {
   const track = isMixtapeTrackInput(input) ? input : toMixtapeTrack(input);
   const result = addTrack(track);
+
+  if (result === 'auth') return result;
 
   if (options.silent && result !== 'busy') {
     return result;
@@ -447,17 +754,20 @@ export function addToDraft(
 }
 
 /** Identity of a builder slot, so a deferred action can only ever touch the slot it came from. */
-type SlotRef = { kind: 'create'; draftId: string } | { kind: 'edit'; owner: string; mixtapeId: string };
+type SlotRef = { kind: 'create'; draftId: string; owner: string | null } | { kind: 'edit'; owner: string; mixtapeId: string };
 
 function activeRef(): SlotRef {
   const edit = currentEdit();
   return edit
     ? { kind: 'edit', owner: edit.creator, mixtapeId: edit.mixtapeId }
-    : { kind: 'create', draftId: mixtapeDraftState.draftId };
+    : { kind: 'create', draftId: mixtapeDraftState.draftId, owner: userState.contractId };
 }
 
 function resolveRef(ref: SlotRef): MixtapeDraft | null {
-  if (ref.kind === 'create') return mixtapeDraftState.draftId === ref.draftId ? mixtapeDraftState : null;
+  if (ref.kind === 'create') {
+    if (!ref.owner || userState.contractId !== ref.owner) return null;
+    return mixtapeDraftState.draftId === ref.draftId ? mixtapeDraftState : null;
+  }
   if (userState.contractId !== ref.owner) return null;
   const edit = editSlots.byOwner[ref.owner];
   return edit && edit.mixtapeId === ref.mixtapeId ? edit : null;
@@ -476,8 +786,15 @@ function undoRemoveInto(ref: SlotRef, track: MixtapeTrack, index: number): boole
   if (outcome.result !== 'added') return false;
   target.tracks = outcome.tracks;
   target.updatedAt = new Date().toISOString();
-  if (ref.kind === 'edit') persistOwner(ref.owner);
-  else persistDraft(mixtapeDraftState);
+  if (ref.kind === 'edit') {
+    persistOwner(ref.owner);
+  } else if (ref.owner) {
+    void enqueueCartMutation(
+      ref.owner,
+      async () => (await addMixtapeDraftTrack(track.id, index)).draft,
+      () => toast.error('Couldn’t restore that song to your draft. Please try again.', { tag: 'mixtape-remove' })
+    );
+  }
   return true;
 }
 
@@ -506,12 +823,14 @@ export function removeFromDraftWithUndo(
 export function toggleDraftTrack(
   input: Smol | MixtapeTrack,
   options: { silent?: boolean; onOpen?: () => void } = {}
-): 'added' | 'removed' | 'private' {
+): 'added' | 'removed' | 'private' | 'auth' {
+  if (!currentEdit() && !requireSignedInForDraft()) return 'auth';
   const track = isMixtapeTrackInput(input) ? input : toMixtapeTrack(input);
   if (mixtapeTrackIds.current.has(track.id)) {
     removeFromDraftWithUndo(track.id, { silent: options.silent });
     return 'removed';
   }
   const result = addToDraft(track, options);
+  if (result === 'auth') return 'auth';
   return result === 'private' ? 'private' : 'added';
 }

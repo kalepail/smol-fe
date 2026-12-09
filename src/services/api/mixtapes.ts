@@ -1,6 +1,7 @@
 import type { MixtapeDraft } from '../../types/domain';
 import { ApiError, fetchWithTimeout, LONG_TIMEOUT, throwIfNotOk } from './fetch';
 import { parseRetryAfter } from '../../utils/httpRetry';
+import { toMixtapeDraftPayload, type ApiMixtapeDraft, type MixtapeDraftPayload } from './mixtapeDraft';
 
 /**
  * `pending`  — 503 create_pending: the same publish is still finishing; retry after `retryAfterMs`.
@@ -138,6 +139,8 @@ export interface MixtapeWriteReceipt {
   revision: number;
   updatedAt: string;
   deduplicated?: boolean;
+  draftCleared?: boolean;
+  draft?: MixtapeDraftPayload;
 }
 
 export interface MixtapeUpdatePayload {
@@ -220,6 +223,7 @@ export async function publishMixtape(
         // B-26: the description is optional; an empty one is sent as ''.
         desc: draft.description.trim() ? draft.description : '',
         smols: draft.tracks.map((track) => track.id),
+        clearDraft: true,
       }),
       timeout: LONG_TIMEOUT,
     });
@@ -304,13 +308,15 @@ export async function publishMixtape(
     );
   }
 
-  const receipt = data as Partial<MixtapeWriteReceipt>;
+  const receipt = data as Partial<MixtapeWriteReceipt> & { draft?: ApiMixtapeDraft };
   return {
     ...(receipt.visibility === 'public' || receipt.visibility === 'owner' ? { visibility: receipt.visibility } : {}),
     hiddenReason: typeof receipt.hiddenReason === 'string' ? receipt.hiddenReason : null,
     relatedMixtapeId: typeof receipt.relatedMixtapeId === 'string' ? receipt.relatedMixtapeId : null,
     relatedMixtapeTitle: typeof receipt.relatedMixtapeTitle === 'string' ? receipt.relatedMixtapeTitle : null,
     deduplicated: receipt.deduplicated === true,
+    ...(typeof receipt.draftCleared === 'boolean' ? { draftCleared: receipt.draftCleared } : {}),
+    ...(receipt.draft ? { draft: toMixtapeDraftPayload(receipt.draft) } : {}),
     id,
   };
 }
