@@ -1,4 +1,4 @@
-import type { MixtapeSmolData } from '../services/api/mixtapes';
+import type { MixtapeSmolData, MixtapeSummary } from '../services/api/mixtapes';
 
 const SITE_ORIGIN = 'https://smol.xyz';
 
@@ -173,4 +173,42 @@ export function buildMixtapeJsonLd(input: MixtapeStructuredDataInput): Record<st
   }
 
   return schema;
+}
+
+export const MIXTAPES_INDEX_DESCRIPTION =
+  'Browse public AI music mixtapes curated on SMOL — ordered playlists of AI-generated songs with pixel cover art on Stellar.';
+
+/**
+ * Builds CollectionPage + ItemList JSON-LD for the public /mixtapes directory.
+ */
+export function buildMixtapesIndexJsonLd(input: {
+  origin?: string;
+  mixtapes: readonly Pick<MixtapeSummary, 'id' | 'title' | 'description' | 'trackCount'>[];
+}): Record<string, unknown> {
+  const origin = input.origin || SITE_ORIGIN;
+  const pageUrl = `${origin}/mixtapes`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    '@id': `${pageUrl}#collection`,
+    url: pageUrl,
+    name: 'SMOL Mixtapes',
+    description: MIXTAPES_INDEX_DESCRIPTION,
+    isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: input.mixtapes.length,
+      itemListElement: input.mixtapes.slice(0, 50).map((m, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        item: {
+          '@type': 'MusicPlaylist',
+          name: m.title || 'Untitled mixtape',
+          url: `${origin}/mixtapes/${encodeURIComponent(m.id)}`,
+          numTracks: m.trackCount,
+          ...(m.description?.trim() ? { description: m.description.trim() } : {}),
+        },
+      })),
+    },
+  };
 }

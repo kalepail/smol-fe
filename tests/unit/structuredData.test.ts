@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildMixtapeJsonLd,
+  buildMixtapesIndexJsonLd,
   buildSongJsonLd,
   dedupeStyleTags,
   mixtapeMetaDescription,
@@ -110,4 +111,40 @@ test('buildMixtapeJsonLd emits MusicPlaylist with public tracks only', () => {
     { '@type': 'MusicRecording', position: 1, name: 'First Song', url: 'https://smol.xyz/track1' },
     { '@type': 'MusicRecording', position: 2, name: 'Second Song', url: 'https://smol.xyz/track3' },
   ]);
+});
+
+test('buildMixtapesIndexJsonLd emits CollectionPage ItemList for public mixtapes', () => {
+  const schema = buildMixtapesIndexJsonLd({
+    mixtapes: [
+      { id: 'm1', title: 'Creasy Drops', description: 'Sick beats', trackCount: 3 },
+      { id: 'm2', title: 'Late Night', description: '', trackCount: 5 },
+    ],
+  });
+
+  assert.equal(schema['@type'], 'CollectionPage');
+  assert.equal(schema.url, 'https://smol.xyz/mixtapes');
+  const mainEntity = schema.mainEntity as { '@type': string; numberOfItems: number; itemListElement: unknown[] };
+  assert.equal(mainEntity['@type'], 'ItemList');
+  assert.equal(mainEntity.numberOfItems, 2);
+  assert.deepEqual(mainEntity.itemListElement[0], {
+    '@type': 'ListItem',
+    position: 1,
+    item: {
+      '@type': 'MusicPlaylist',
+      name: 'Creasy Drops',
+      url: 'https://smol.xyz/mixtapes/m1',
+      numTracks: 3,
+      description: 'Sick beats',
+    },
+  });
+  assert.deepEqual(mainEntity.itemListElement[1], {
+    '@type': 'ListItem',
+    position: 2,
+    item: {
+      '@type': 'MusicPlaylist',
+      name: 'Late Night',
+      url: 'https://smol.xyz/mixtapes/m2',
+      numTracks: 5,
+    },
+  });
 });
