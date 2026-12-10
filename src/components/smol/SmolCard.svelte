@@ -112,16 +112,41 @@
       </div>
     {/if}
 
+    {#if key || (showShare && isPublicSmol)}
+      <!-- Subtle bottom scrim on pointer hover or keyboard focus so overlay controls stay legible over bright art -->
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 bottom-0 h-20 rounded-b-[var(--radius-media)] bg-gradient-to-t from-canvas/70 via-canvas/20 to-transparent opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]:opacity-100"
+      ></div>
+    {/if}
+
     {#if showShare && isPublicSmol}
-      <div class="absolute bottom-1.5 left-1.5 z-10">
-        <IconButton label={`Copy link to ${songLabel}`} variant="surface" onclick={copySongLink}>
-          <Icon name="share" size={18} />
+      <!-- Desktop-only on card hover/keyboard focus; mobile shares from song detail & Now Playing -->
+      <div
+        data-card-share
+        class="absolute bottom-1 left-1 z-10 hidden [@media(hover:hover)]:block [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:translate-y-1 [@media(hover:hover)]:transition-[opacity,transform] [@media(hover:hover)]:duration-150 [@media(hover:hover)]:ease-out motion-reduce:translate-y-0 motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-has-[:focus-visible]:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]:translate-y-0"
+      >
+        <IconButton
+          label={`Copy link to ${songLabel}`}
+          variant="surface"
+          class="!bg-canvas/70 !ring-white/15 backdrop-blur-md hover:!bg-surface-2"
+          onclick={copySongLink}
+        >
+          <Icon name="share" size={17} />
         </IconButton>
       </div>
     {/if}
 
     {#if key}
-      <div class="absolute right-1.5 bottom-1.5 z-10">
+      <!-- Always visible on touch devices or when now-playing; revealed on hover/keyboard focus on pointer devices -->
+      <div
+        data-card-play
+        class={`absolute right-1 bottom-1 z-10 ${
+          isNowPlaying
+            ? 'opacity-100'
+            : 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:translate-y-1 [@media(hover:hover)]:transition-[opacity,transform] [@media(hover:hover)]:duration-150 [@media(hover:hover)]:ease-out motion-reduce:translate-y-0 motion-reduce:transition-none [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-has-[:focus-visible]:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]:translate-y-0'
+        }`}
+      >
         <MiniAudioPlayer
           trackKey={key}
           onToggle={onPlay}
