@@ -6,6 +6,7 @@ import { serverApiFetchResult } from '../services/api/ssr';
 import type { SmolDetailResponse } from '../types/domain';
 import { isIndexableSong } from '../utils/robots';
 import { songSafety } from '../utils/songSafety';
+import { buildSongJsonLd, dedupeStyleTags, serializeJsonLd } from '../utils/structuredData';
 
 const { id } = Astro.params;
 // F6: song ids are 64-hex; anything else (`/quota`, `/leaderboard`, typos) is a 404 without
@@ -62,6 +63,23 @@ const twitter_player_url =
 // never indexed — not even on smol.xyz, where an owner's or a shared link's
 // SSR would otherwise emit `index, follow`.
 const noindex = !isIndexableSong(initialData);
+const indexableSong = Boolean(id && shareable && !noindex);
+const publicStyleTags = indexableSong ? dedupeStyleTags(initialData?.kv_do?.lyrics?.style) : [];
+const publicCreatorName = indexableSong ? initialData?.d1?.Username?.trim() || null : null;
+const publicCreatorAddress = indexableSong ? initialData?.d1?.Address?.trim() || null : null;
+const songSchema = indexableSong
+  ? buildSongJsonLd({
+      id: id!,
+      origin: siteOrigin,
+      title,
+      imageUrl: image_url ? `${image_url}?scale=16` : null,
+      songUrl: song_url,
+      styleTags: publicStyleTags,
+      creatorName: publicCreatorName,
+      creatorAddress: publicCreatorAddress,
+      createdAt: initialData?.d1?.Created_At ?? null,
+    })
+  : null;
 ---
 
 <Layout
@@ -83,6 +101,7 @@ const noindex = !isIndexableSong(initialData);
   {noindex}
   nofollow={noindex}
 >
+  {songSchema && <script slot="head" type="application/ld+json" set:html={serializeJsonLd(songSchema)} />}
   {isNotFound ? (
     <div class="app-container py-16">
       <StateFeedback
@@ -94,6 +113,28 @@ const noindex = !isIndexableSong(initialData);
       />
     </div>
   ) : (
-    <Smol {id} {initialData} client:only="svelte" />
+    <>
+      <Smol {id} {initialData} client:only="svelte" />
+      {indexableSong && (
+        <noscript>
+          <article class="app-container py-8">
+            <h1 class="text-2xl font-semibold text-ink-1">{title}</h1>
+            <p class="mt-2 text-sm text-ink-2">
+              {publicCreatorName ? `Song by ${publicCreatorName} on SMOL.` : 'AI song on SMOL.'}
+              {publicStyleTags.length > 0 ? ` Style: ${publicStyleTags.join(', ')}.` : ''}
+            </p>
+            {song_url && (
+              <p class="mt-4">
+                <a href={song_url} class="underline text-ink-1">Listen to audio (MP3)</a>
+              </p>
+            )}
+            <p class="mt-4 text-sm text-ink-2">
+              Enable JavaScript for the interactive SMOL player, or explore <a href="/" class="underline">more songs</a>,{' '}
+              <a href="/mixtapes" class="underline">mixtapes</a>, and <a href="/about" class="underline">about SMOL</a>.
+            </p>
+          </article>
+        </noscript>
+      )}
+    </>
   )}
 </Layout>
