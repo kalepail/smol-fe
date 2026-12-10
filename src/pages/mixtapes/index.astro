@@ -8,6 +8,11 @@ import {
   type ApiOwnedMixtape,
 } from '../../services/api/mixtapes';
 import { serverApiFetch, sessionSubject } from '../../services/api/ssr';
+import {
+  MIXTAPES_INDEX_DESCRIPTION,
+  buildMixtapesIndexJsonLd,
+  serializeJsonLd,
+} from '../../utils/structuredData';
 
 // `All` = what the public sees (WYSIWYG). `Yours` = the owner's listed + hidden mixtapes.
 const owner = sessionSubject(Astro);
@@ -25,9 +30,20 @@ if (initialView === 'yours' && owner) {
 if (initialView === 'yours') {
   Astro.response.headers.set('Cache-Control', 'private, no-store');
 }
+const mixtapesIndexSchema =
+  initialView === 'all' && initialMixtapes
+    ? buildMixtapesIndexJsonLd({ origin: Astro.url.origin, mixtapes: initialMixtapes })
+    : null;
 ---
 
-<Layout title={initialView === 'yours' ? 'Your mixtapes' : 'Mixtapes'}>
+<Layout
+  title={initialView === 'yours' ? 'Your mixtapes' : 'Mixtapes'}
+  description={initialView === 'yours' ? 'Manage your SMOL mixtapes.' : MIXTAPES_INDEX_DESCRIPTION}
+  noindex={initialView === 'yours'}
+>
+  {mixtapesIndexSchema && (
+    <script slot="head" type="application/ld+json" set:html={serializeJsonLd(mixtapesIndexSchema)} />
+  )}
   <MixtapesIndex
     {initialMixtapes}
     {initialView}
