@@ -1,10 +1,12 @@
 import type { MixtapeTrack } from '../../types/domain';
-import { ApiError, fetchWithTimeout, throwIfNotOk } from './fetch';
+import { shortenAddress } from '../../utils/address.ts';
+import { ApiError, fetchWithTimeout, throwIfNotOk } from './fetch.ts';
 
 export interface ApiMixtapeDraftTrack {
   Id: string;
   Title: string;
   Address: string;
+  Username?: string | null;
   Public: number;
 }
 
@@ -22,7 +24,7 @@ export interface MixtapeDraftPayload {
   updatedAt: string;
 }
 
-const API_URL = import.meta.env.PUBLIC_API_URL?.replace(/\/$/, '') ?? '';
+const API_URL = typeof import.meta.env !== 'undefined' ? (import.meta.env.PUBLIC_API_URL?.replace(/\/$/, '') ?? '') : '';
 
 export function toMixtapeDraftPayload(raw: ApiMixtapeDraft | null | undefined): MixtapeDraftPayload {
   const smols = Array.isArray(raw?.Smols) ? raw.Smols : [];
@@ -31,13 +33,18 @@ export function toMixtapeDraftPayload(raw: ApiMixtapeDraft | null | undefined): 
     description: typeof raw?.Desc === 'string' ? raw.Desc : '',
     tracks: smols
       .filter((track): track is ApiMixtapeDraftTrack => Boolean(track && typeof track.Id === 'string' && track.Id))
-      .map((track) => ({
-        id: track.Id,
-        title: typeof track.Title === 'string' && track.Title ? track.Title : 'Untitled Smol',
-        coverUrl: API_URL ? `${API_URL}/image/${track.Id}.png` : null,
-        creator: typeof track.Address === 'string' ? track.Address : null,
-        public: track.Public === 0 ? 0 : 1,
-      })),
+      .map((track) => {
+        const username = typeof track.Username === 'string' && track.Username.trim() ? track.Username.trim() : null;
+        const address = typeof track.Address === 'string' && track.Address.trim() ? track.Address.trim() : null;
+        return {
+          id: track.Id,
+          title: typeof track.Title === 'string' && track.Title ? track.Title : 'Untitled Smol',
+          coverUrl: API_URL ? `${API_URL}/image/${track.Id}.png` : null,
+          creator: username || (address ? shortenAddress(address) : null),
+          creatorAddress: address ?? undefined,
+          public: track.Public === 0 ? 0 : 1,
+        };
+      }),
     updatedAt: typeof raw?.Updated_At === 'string' && raw.Updated_At ? raw.Updated_At : new Date().toISOString(),
   };
 }

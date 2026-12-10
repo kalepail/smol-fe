@@ -151,6 +151,7 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
   const oembedRes = await request.get(`/oembed?url=${encodeURIComponent(songUrl)}`);
   expect(oembedRes.status()).toBe(200);
   expect(oembedRes.headers()['content-type']).toContain('application/json');
+  expect(oembedRes.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   expect(oembedRes.headers()['access-control-allow-origin']).toBe('*');
   expect(oembedRes.headers()['x-robots-tag']).toContain('noindex');
   const oembed = await oembedRes.json();
@@ -186,7 +187,7 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
   expect(embedRes.status()).toBe(200);
   expect(embedRes.headers()['content-security-policy']).toContain("default-src 'none'");
   expect(embedRes.headers()['content-security-policy']).toContain('frame-ancestors *');
-  expect(embedRes.headers()['cache-control']).toBe('public, max-age=300');
+  expect(embedRes.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   expect(embedRes.headers()['x-robots-tag']).toBe('noindex, follow');
   const embedHtml = await embedRes.text();
   expect(embedHtml).toContain('<meta name="robots" content="noindex, follow"');

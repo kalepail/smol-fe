@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { captureSessionTicket, userState } from '../stores/user.svelte';
+  import { captureSessionTicket, refreshSessionFromServer, userState } from '../stores/user.svelte';
   import { balanceState, updateContractBalance } from '../stores/balance.svelte';
   import { openAuthSheet } from '../stores/authSheet.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -13,6 +13,7 @@
   import Icon from './ui/Icon.svelte';
   import Skeleton from './ui/Skeleton.svelte';
   import StateFeedback from './ui/StateFeedback.svelte';
+  import DisplayNameEditor from './account/DisplayNameEditor.svelte';
 
   let to = $state('');
   let amount = $state('');
@@ -27,7 +28,12 @@
   // while the shared 15s SWR value is fresh or a read is already in flight.
   $effect(() => {
     const wallet = userState.contractId;
-    if (wallet) untrack(() => void updateContractBalance(wallet));
+    if (wallet) {
+      untrack(() => {
+        void updateContractBalance(wallet);
+        void refreshSessionFromServer(import.meta.env.PUBLIC_API_URL);
+      });
+    }
   });
 
   const accountBalance = $derived(
@@ -155,6 +161,9 @@
     {:else}
       <!-- Wallet card -->
       <div class="rounded-[var(--radius-control)] bg-surface-1 p-4 ring-1 ring-inset ring-line space-y-3">
+        <div class="border-b border-line pb-3">
+          <DisplayNameEditor />
+        </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium text-ink-2">Connected address</span>
           <Button variant="ghost" size="sm" onclick={copyAddress}>

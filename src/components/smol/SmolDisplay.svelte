@@ -94,12 +94,19 @@
   let moreOpen = $state(false);
   let lyricsOpen = $state(false);
   let tagsExpanded = $state(false);
+  let usernameOverride = $state<{ address: string; username: string | null } | null>(null);
 
   $effect(() => {
     id;
     moreOpen = false;
     lyricsOpen = false;
     tagsExpanded = false;
+  });
+
+  $effect(() => {
+    d1?.Address;
+    d1?.Username;
+    usernameOverride = null;
   });
 
   const detail = $derived<SmolDetailResponse>({ d1, kv_do, liked });
@@ -129,14 +136,19 @@
     return kv_do?.description || 'Untitled Smol';
   });
 
+  const effectiveUsername = $derived(
+    d1?.Address && usernameOverride?.address === d1.Address ? usernameOverride.username : d1?.Username
+  );
+
   const artistName = $derived(
-    d1?.Creator ?? d1?.Username ?? d1?.artist ?? d1?.author ?? shortenAddress(d1?.Address)
+    effectiveUsername || d1?.Creator || d1?.artist || d1?.author || shortenAddress(d1?.Address)
   );
 
   const smol = $derived<Smol | null>(
     id
       ? {
           ...d1,
+          ...(effectiveUsername !== undefined ? { Username: effectiveUsername } : {}),
           Id: id,
           Title: title,
           Liked: liked,
@@ -262,8 +274,18 @@
         onLikeChanged(detail.liked);
       }
     };
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (detail?.address && d1?.Address === detail.address) {
+        usernameOverride = { address: detail.address, username: detail.username };
+      }
+    };
     window.addEventListener('smol:like-changed', handleExternalLike);
-    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => {
+      window.removeEventListener('smol:like-changed', handleExternalLike);
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
+    };
   });
 
   const ADDRESS_BAR_HINT = 'Try again, or copy it from the address bar.';

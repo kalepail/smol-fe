@@ -12,6 +12,7 @@ export {
   AUTH_EPOCH_COOKIE_NAME,
   AUTH_TRANSITION_CHANNEL,
   AUTH_TRANSITION_STORAGE_KEY,
+  notifyProfileUpdated,
   readAuthEpochCookie,
   subscribeAuthTransitions,
 } from './authEvents.ts';
@@ -73,12 +74,16 @@ export async function requestPasskeyChallenge(
     : 'Could not start passkey sign-in. Try again.');
 }
 
+export interface LoginResult {
+  username: string | null;
+}
+
 /** The API installs the session cookie on successful login. */
 export async function submitLogin(
   apiUrl: string,
   payload: LoginPayload,
   fetchImpl: typeof fetch = fetch,
-): Promise<void> {
+): Promise<LoginResult> {
   const fallback =
     payload.type === 'create' ? 'Account creation failed.' : 'Sign in failed.';
   let message: string | undefined;
@@ -89,7 +94,14 @@ export async function submitLogin(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (response.ok) return;
+    if (response.ok) {
+      if (response.headers.get('Content-Type')?.includes('application/json')) {
+        const data = await response.json().catch(() => null);
+        const raw = data && typeof data === 'object' ? (data as { username?: unknown }).username : null;
+        return { username: typeof raw === 'string' && raw.trim() ? raw.trim() : null };
+      }
+      return { username: null };
+    }
     if (response.status < 500 && response.headers.get('Content-Type')?.startsWith('text/plain')) {
       message = (await response.text()).trim();
     }
@@ -310,12 +322,12 @@ export async function createAccountSession(params: {
   payload: CreateLoginPayload;
   deployWallet: () => Promise<unknown>;
   hasCompetingAuthEvent?: () => boolean;
-  commitSession: () => void;
+  commitSession: (result: LoginResult) => void;
   fetchImpl?: typeof fetch;
 }): Promise<{ committed: boolean }> {
   if (params.hasCompetingAuthEvent?.()) return { committed: false };
   const fetchImpl = params.fetchImpl ?? fetch;
-  await submitLogin(params.apiUrl, params.payload, fetchImpl);
+  const loginResult = await submitLogin(params.apiUrl, params.payload, fetchImpl);
   try {
     await params.deployWallet();
   } catch (error) {
@@ -326,6 +338,6 @@ export async function createAccountSession(params: {
   }
 
   if (params.hasCompetingAuthEvent?.()) return { committed: false };
-  params.commitSession();
+  params.commitSession(loginResult);
   return { committed: true };
 }

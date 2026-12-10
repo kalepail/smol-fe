@@ -5,6 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { collectMixtapes, collectSongs } from './collect.mjs';
 import * as ownerMixtapes from './ownerMixtapes.mjs';
 import { parseSessionToken, readRawCookie } from '../../src/utils/sessionToken.ts';
+import { parseUsername } from '../../src/utils/username.ts';
 
 function crc32(buf) {
   let c = 0xffffffff;
@@ -81,6 +82,24 @@ function loadJson(name) {
 
 const address = 'fixture-artist';
 const artist = { Address: address, Username: 'Fixture Artist' };
+const usernames = new Map([[address, artist.Username]]);
+ownerMixtapes.setUsernameLookup((addr) => usernames.get(addr) ?? null);
+
+function resolveUsername(addr) {
+  return usernames.get(addr) ?? null;
+}
+
+function decorateSmol(row) {
+  return { ...row, Username: resolveUsername(row.Address) ?? row.Username ?? null };
+}
+
+function decorateMixtape(row) {
+  return { ...row, Username: resolveUsername(row.Address) ?? null };
+}
+
+function decorateArtist() {
+  return { Address: address, Username: resolveUsername(address) };
+}
 const tracks = [
   { Id: 'first-smol', Title: 'First Track', Song_1: 'first', Plays: 42, Views: 120 },
   { Id: 'missing-smol', Title: 'Unavailable Track', Plays: 0, Views: 5 },
@@ -208,9 +227,9 @@ function createdList(url, req) {
   const matches = q ? catalog.smols.filter((s) => s.Title.toLowerCase().includes(q)) : catalog.smols;
   const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
   const pageSize = Math.min(catalog.pageSize, Number(url.searchParams.get('limit') ?? 100) || 100);
-  const smols = matches.slice(offset, offset + pageSize);
+  const smols = matches.slice(offset, offset + pageSize).map(decorateSmol);
   const hasMore = offset + pageSize < matches.length;
-  return { smols, users: [artist], pagination: { hasMore, nextCursor: hasMore ? String(offset + pageSize) : null } };
+  return { smols, users: [decorateArtist()], pagination: { hasMore, nextCursor: hasMore ? String(offset + pageSize) : null } };
 }
 
 const DEFAULT_QUOTA = {
@@ -429,6 +448,8 @@ createServer(async (req, res) => {
     playBeacons = [];
     loginCalls = [];
     logoutCalls = 0;
+    usernames.clear();
+    usernames.set(address, artist.Username);
     ownerMixtapes.resetNonOwnerDrafts();
     res.writeHead(200, headers).end();
     return;
@@ -480,7 +501,74 @@ createServer(async (req, res) => {
       authenticated: Boolean(session),
       contractId: session?.contractId ?? null,
       keyId: session?.keyId ?? null,
-      username: null,
+      username: session ? resolveUsername(session.contractId) : null,
+    }));
+    return;
+  }
+
+  if (req.method === 'PATCH' && path === '/account/username') {
+    const cookie = readRawCookie(req.headers.cookie, 'smol_token');
+    const session = parseSessionToken(cookie.value);
+    if (!session) {
+      res.writeHead(401, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+      }).end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    const raw = await readBody(req);
+    let body = null;
+    try {
+      body = raw ? JSON.parse(raw) : {};
+    } catch {
+      res.writeHead(400, {
+        ...headers,
+        'Content-Type': 'text/plain',
+        'Cache-Control': 'private, no-store',
+      }).end('Invalid JSON body');
+      return;
+    }
+    if (
+      (typeof body?.expectedContractId === 'string' && body.expectedContractId && body.expectedContractId !== session.contractId) ||
+      (typeof body?.expectedKeyId === 'string' && body.expectedKeyId && body.expectedKeyId !== session.keyId)
+    ) {
+      res.writeHead(409, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+      }).end(JSON.stringify({
+        error: 'Session changed',
+        code: 'SESSION_MISMATCH',
+      }));
+      return;
+    }
+    const parsed = parseUsername(body?.username);
+    if (!parsed.ok) {
+      res.writeHead(400, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+      }).end(JSON.stringify({
+        error: 'Invalid username',
+        code: 'INVALID_USERNAME',
+        reason: parsed.reason,
+      }));
+      return;
+    }
+    const previous = resolveUsername(session.contractId);
+    const changed = previous !== parsed.username;
+    usernames.set(session.contractId, parsed.username);
+    res.writeHead(200, {
+      ...headers,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'private, no-store',
+    }).end(JSON.stringify({
+      authenticated: true,
+      contractId: session.contractId,
+      keyId: session.keyId,
+      username: parsed.username,
+      changed,
     }));
     return;
   }
@@ -511,9 +599,22 @@ createServer(async (req, res) => {
       res.writeHead(400, { ...headers, 'Content-Type': 'text/plain' }).end('Invalid passkey challenge');
       return;
     }
+    if (create) {
+      const parsed = parseUsername(body.username);
+      if (!parsed.ok) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'text/plain' })
+          .end('Username must be 3-32 characters: letters, numbers, dots, dashes or underscores.');
+        return;
+      }
+      body.username = parsed.username;
+    }
     authChallenges.delete(body.challengeId);
     const contractId = typeof body.contractId === 'string' && body.contractId ? body.contractId : 'CFIXTUREUSER0000000000000000000000000000000000000000000001';
     const keyId = typeof body.keyId === 'string' && body.keyId ? body.keyId : 'fixture-key-1';
+    if (create && typeof body.username === 'string') {
+      usernames.set(contractId, body.username);
+    }
+    const resolvedName = create ? (body.username ?? null) : resolveUsername(contractId);
     const jwt = makeFixtureJwt(contractId, keyId);
     loginCalls.push({
       body,
@@ -524,7 +625,7 @@ createServer(async (req, res) => {
       ...headers,
       'Content-Type': create ? 'application/json' : 'text/plain',
       'Set-Cookie': `smol_token=${jwt}; Path=/; SameSite=Lax; HttpOnly`,
-    }).end(create ? JSON.stringify({ ok: true, contractId, keyId, username: body.username ?? null }) : jwt);
+    }).end(create ? JSON.stringify({ ok: true, contractId, keyId, username: resolvedName }) : jwt);
     return;
   }
 
@@ -553,7 +654,7 @@ createServer(async (req, res) => {
       res.writeHead(503, { ...headers, 'Content-Type': 'text/plain' }).end('upstream unavailable');
       return;
     }
-    const staticList = routes.get('/mixtapes');
+    const staticList = routes.get('/mixtapes').map(decorateMixtape);
     requests.set(path, (requests.get(path) ?? 0) + 1);
     res.writeHead(200, { ...headers, 'Content-Type': 'application/json' })
       .end(JSON.stringify([...staticList, ...ownerMixtapes.publicDemoRows()]));
@@ -621,7 +722,41 @@ createServer(async (req, res) => {
       .end(JSON.stringify(account ? { pending: [] } : { message: 'User authentication required' }));
     return;
   }
-  const data = path === '/created' && req.method === 'GET' ? createdList(url, req) : routes.get(path);
+  let data;
+  if (path === '/created' && req.method === 'GET') {
+    data = createdList(url, req);
+  } else if (path === '/' && req.method === 'GET') {
+    data = { ...list, smols: tracks.map(decorateSmol), users: [decorateArtist()] };
+  } else if (path === '/liked' && req.method === 'GET') {
+    data = { ...list, smols: tracks.slice(0, 3).map(decorateSmol), users: [decorateArtist()] };
+  } else if (path === '/playlist/arcade' && req.method === 'GET') {
+    data = { ...list, smols: tracks.map(decorateSmol), users: [decorateArtist()] };
+  } else if (path === '/artists/fixture-artist/smols' && req.method === 'GET') {
+    const currentArtist = decorateArtist();
+    data = { ...list, smols: tracks.map(decorateSmol), users: [currentArtist], artist: currentArtist };
+  } else if (req.method === 'GET' && /^\/artists\/[^/]+\/smols$/.test(path)) {
+    const artistAddr = decodeURIComponent(path.slice('/artists/'.length, -'/smols'.length));
+    const resolved = resolveUsername(artistAddr);
+    const profile = resolved ? { Address: artistAddr, Username: resolved } : null;
+    data = {
+      smols: [],
+      artist: profile,
+      users: profile ? [profile] : [],
+      pagination: { hasMore: false, nextCursor: null },
+    };
+  } else if (path === '/mixtapes/fixture-mixtape' && req.method === 'GET') {
+    data = { ...decorateMixtape(mixtape), Smols: Smols.map(decorateSmol) };
+  } else if (path === '/search' && req.method === 'GET') {
+    data = { results: tracks.slice(0, 4).map((t, i) => ({ ...decorateSmol(t), score: 1 - i * 0.1 })) };
+  } else if (req.method === 'GET' && /^\/search\/[^/]+\/similar$/.test(path) && routes.has(path)) {
+    const base = routes.get(path);
+    data = { results: base.results.map(decorateSmol) };
+  } else if (path === '/first-smol' && req.method === 'GET') {
+    const base = routes.get(path);
+    data = { ...base, d1: decorateSmol(base.d1) };
+  } else {
+    data = routes.get(path);
+  }
   res.writeHead(data === undefined ? 404 : 200, { ...headers, 'Content-Type': 'application/json' })
     .end(JSON.stringify(data ?? {}));
 }).listen(Number(process.env.FIXTURE_API_PORT ?? 4329), '127.0.0.1');

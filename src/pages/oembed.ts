@@ -23,16 +23,20 @@ function parseOptionalMaxDim(raw: string | null): number | null | 'invalid' {
   return n;
 }
 
-function jsonResponse(body: Record<string, unknown>, status: number, cacheControl = 'no-store'): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': cacheControl,
-      'Access-Control-Allow-Origin': '*',
-      'X-Robots-Tag': 'noindex, nofollow',
-    },
-  });
+function jsonResponse(
+  body: Record<string, unknown>,
+  status: number,
+  cacheControl = 'no-store',
+  cdnCacheControl?: string
+): Response {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': cacheControl,
+    'Access-Control-Allow-Origin': '*',
+    'X-Robots-Tag': 'noindex, nofollow',
+  };
+  if (cdnCacheControl) headers['CDN-Cache-Control'] = cdnCacheControl;
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 export const GET: APIRoute = async (context) => {
@@ -130,5 +134,5 @@ export const GET: APIRoute = async (context) => {
     }
   }
 
-  return jsonResponse(payload, 200, 'public, max-age=300');
+  return jsonResponse(payload, 200, 'public, max-age=0, must-revalidate', 'no-store');
 };

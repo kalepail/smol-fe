@@ -1,7 +1,7 @@
 import type { MixtapeDraft } from '../../types/domain';
-import { ApiError, fetchWithTimeout, LONG_TIMEOUT, throwIfNotOk } from './fetch';
-import { parseRetryAfter } from '../../utils/httpRetry';
-import { toMixtapeDraftPayload, type ApiMixtapeDraft, type MixtapeDraftPayload } from './mixtapeDraft';
+import { ApiError, fetchWithTimeout, LONG_TIMEOUT, throwIfNotOk } from './fetch.ts';
+import { parseRetryAfter } from '../../utils/httpRetry.ts';
+import { toMixtapeDraftPayload, type ApiMixtapeDraft, type MixtapeDraftPayload } from './mixtapeDraft.ts';
 
 /**
  * `pending`  — 503 create_pending: the same publish is still finishing; retry after `retryAfterMs`.
@@ -37,6 +37,7 @@ export interface MixtapeSummary {
   title: string;
   description: string;
   creator: string;
+  creatorName: string | null;
   trackCount: number;
   coverUrls: (string | null)[];
   updatedAt: string;
@@ -46,6 +47,7 @@ export interface MixtapeSmolData {
   Id: string;
   Title: string;
   Address: string;
+  Username?: string | null;
   Mint_Token?: string;
   Mint_Amm?: string;
   Song_1?: string;
@@ -99,6 +101,7 @@ export interface ApiMixtape {
   Desc: string;
   Smols: string[];
   Address: string;
+  Username?: string | null;
   Created_At: string;
   Updated_At?: string;
 }
@@ -123,6 +126,7 @@ export interface ApiMixtapeDetail extends ApiLifecycleFields {
   Title: string;
   Desc: string;
   Address: string;
+  Username?: string | null;
   Created_At: string;
   Smols: MixtapeSmolData[];
 }
@@ -204,7 +208,13 @@ export class MixtapeActionError extends Error {
 
 export const MAX_MIXTAPE_TRACKS = 100;
 
-const API_URL = import.meta.env.PUBLIC_API_URL!;
+const API_URL = typeof import.meta.env !== 'undefined' ? (import.meta.env.PUBLIC_API_URL ?? '') : '';
+
+function normalizeCreatorName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export async function publishMixtape(
   draft: MixtapeDraft
@@ -333,6 +343,7 @@ export function toOwnedMixtape(data: ApiOwnedMixtape): OwnedMixtape {
     title: data.Title,
     description: data.Desc ?? '',
     creator: data.Address,
+    creatorName: normalizeCreatorName(data.Username),
     trackCount: trackIds.length,
     coverUrls: coverUrlsFor(trackIds),
     createdAt: data.Created_At,
@@ -357,6 +368,7 @@ export function toMixtapeSummaries(data: ApiMixtape[]): MixtapeSummary[] {
       title: mixtape.Title,
       description: mixtape.Desc,
       creator: mixtape.Address,
+      creatorName: normalizeCreatorName(mixtape.Username),
       trackCount: mixtape.Smols.length,
       coverUrls: coverUrlsFor(mixtape.Smols),
       updatedAt: mixtape.Updated_At ?? mixtape.Created_At,
@@ -638,6 +650,7 @@ export function toMixtapeDetail(data: ApiMixtapeDetail): MixtapeDetail {
     updatedAt: data.Updated_At ?? data.Created_At,
     createdAt: data.Created_At,
     creator: data.Address,
+    creatorName: normalizeCreatorName(data.Username),
     tracks: data.Smols,
     ...(data.Visibility === 'public' || data.Visibility === 'owner' ? { visibility: data.Visibility } : {}),
     ...(data.Hidden_Reason !== undefined ? { hiddenReason: data.Hidden_Reason } : {}),

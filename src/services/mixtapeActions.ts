@@ -7,6 +7,7 @@
  * Only playlists change here: no song or owned token is ever touched.
  */
 import { navigate } from 'astro:transitions/client';
+import { shortenAddress } from '../utils/address';
 import {
   deleteMixtape,
   fetchMixtapeDetail,
@@ -73,13 +74,17 @@ function lifecycleError(error: unknown, fallback: string) {
 }
 
 export function detailToTracks(detail: Pick<MixtapeDetail, 'tracks'>): MixtapeTrack[] {
-  return detail.tracks.map((track) => ({
-    id: track.Id,
-    title: track.Title || 'Untitled Smol',
-    coverUrl: `${API_URL}/image/${track.Id}.png`,
-    creator: track.Address ?? null,
-    public: 1,
-  }));
+  return detail.tracks.map((track) => {
+    const username = typeof track.Username === 'string' && track.Username.trim() ? track.Username.trim() : null;
+    return {
+      id: track.Id,
+      title: track.Title || 'Untitled Smol',
+      coverUrl: `${API_URL}/image/${track.Id}.png`,
+      creator: username || (track.Address ? shortenAddress(track.Address) : null),
+      creatorAddress: track.Address,
+      public: 1,
+    };
+  });
 }
 
 export function toEditable(detail: MixtapeDetail): EditableMixtape {

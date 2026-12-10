@@ -233,6 +233,7 @@
         Id: track.Id,
         Title: track.Title,
         Address: track.Address,
+        Username: track.Username ?? null,
         Song_1: track.Song_1,
         Mint_Token: track.Mint_Token,
         Mint_Amm: track.Mint_Amm,
@@ -434,8 +435,34 @@
         }
       }
     };
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      if (mixtape) {
+        const nextTracks = mixtape.tracks.map((track) =>
+          track.Address === detail.address ? { ...track, Username: detail.username } : track
+        );
+        if (mixtape.creator === detail.address || nextTracks.some((t, i) => t !== mixtape!.tracks[i])) {
+          mixtape = {
+            ...mixtape,
+            creatorName: mixtape.creator === detail.address ? detail.username : mixtape.creatorName,
+            tracks: nextTracks,
+          };
+        }
+      }
+      for (const track of mixtapeTracks) {
+        if (track.Address === detail.address) {
+          track.Username = detail.username;
+          if (track.Creator) track.Creator = undefined;
+        }
+      }
+    };
     window.addEventListener('smol:like-changed', handleExternalLike);
-    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => {
+      window.removeEventListener('smol:like-changed', handleExternalLike);
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
+    };
   });
 </script>
 

@@ -20,8 +20,12 @@ export const bulkTracks = Array.from({ length: 99 }, (_, i) => ({
 }));
 
 let catalog = new Map();
+let usernameLookup = () => null;
 export function registerCatalog(tracks) {
   catalog = new Map([...tracks, ...bulkTracks, ...chainTracks].map((t) => [t.Id, t]));
+}
+export function setUsernameLookup(fn) {
+  usernameLookup = typeof fn === 'function' ? fn : () => null;
 }
 
 const cohorts = new Map(); // tag -> Map(id -> row)
@@ -40,7 +44,13 @@ function draftViewFor(owner) {
   if (!row) return { Title: '', Desc: '', Smols: [], Updated_At: null };
   const smols = row.Smols.map((id) => catalog.get(id))
     .filter(Boolean)
-    .map((t) => ({ Id: t.Id, Title: t.Title, Address: t.Address, Public: t.Public === 0 ? 0 : 1 }));
+    .map((t) => ({
+      Id: t.Id,
+      Title: t.Title,
+      Address: t.Address,
+      Username: usernameLookup(t.Address) ?? null,
+      Public: t.Public === 0 ? 0 : 1,
+    }));
   return { Title: row.Title, Desc: row.Desc, Smols: smols, Updated_At: row.Updated_At };
 }
 
@@ -176,7 +186,16 @@ export function publicDemoRows() {
   const decisions = decisionsFor(cohort);
   return live(cohort)
     .filter((r) => decisions.get(r.Id)?.visibility === 'public')
-    .map((r) => ({ Id: r.Id, Title: r.Title, Desc: r.Desc, Smols: r.Smols.filter(isPublic), Address: r.Address, Created_At: r.Created_At, Updated_At: r.Updated_At }));
+    .map((r) => ({
+      Id: r.Id,
+      Title: r.Title,
+      Desc: r.Desc,
+      Smols: r.Smols.filter(isPublic),
+      Address: r.Address,
+      Username: usernameLookup(r.Address) ?? null,
+      Created_At: r.Created_At,
+      Updated_At: r.Updated_At,
+    }));
 }
 
 function readBody(req) {
@@ -288,7 +307,7 @@ export async function handleOwnerRoute(req, res, path, headers) {
     const cohort = cohortFor(tag);
     const decisions = decisionsFor(cohort);
     const rows = live(cohort).sort((a, b) => (a.Created_At < b.Created_At ? 1 : -1));
-    return json(200, rows.map((r) => ownerView(r, decisions.get(r.Id))));
+    return json(200, rows.map((r) => ({ ...ownerView(r, decisions.get(r.Id)), Username: usernameLookup(r.Address) ?? null })));
   }
 
   const m = /^\/mixtapes\/(mx-[a-z0-9]+-[a-z0-9-]+?)(\/restore|\/merge)?$/.exec(path);
@@ -309,11 +328,21 @@ export async function handleOwnerRoute(req, res, path, headers) {
     const smols = view.Smols.map((id) => {
       const t = catalog.get(id);
       return {
-        Id: t.Id, Title: t.Title, Address: t.Address, Public: 1, Song_1: t.Song_1 ?? 'first', Tags: [],
+        Id: t.Id,
+        Title: t.Title,
+        Address: t.Address,
+        Username: usernameLookup(t.Address) ?? null,
+        Public: 1,
+        Song_1: t.Song_1 ?? 'first',
+        Tags: [],
         ...(t.Mint_Token ? { Mint_Token: t.Mint_Token, Mint_Amm: t.Mint_Amm } : {}),
       };
     });
-    return json(200, { ...view, Smols: smols }, view.Visibility !== 'public' ? { 'X-Robots-Tag': 'noindex' } : {});
+    return json(
+      200,
+      { ...view, Username: usernameLookup(row.Address) ?? null, Smols: smols },
+      view.Visibility !== 'public' ? { 'X-Robots-Tag': 'noindex' } : {}
+    );
   }
 
   // ---- owner-only mutations ----

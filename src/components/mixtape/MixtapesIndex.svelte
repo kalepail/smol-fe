@@ -24,6 +24,7 @@
     myMixtapesFocus,
     myMixtapesState,
     seedMyMixtapes,
+    updateOwnedMixtapesCreatorName,
   } from '../../stores/myMixtapes.svelte';
   import { listMixtapes, type MixtapeSummary, type OwnedMixtape } from '../../services/api/mixtapes';
   import { deleteMixtapeWithUndo, openMixtapeEditor } from '../../services/mixtapeActions';
@@ -159,6 +160,20 @@
       }
     }
     if (view === 'all' && initialMixtapes === null) void loadMixtapes();
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      let changed = false;
+      const next = mixtapes.map((item) => {
+        if (item.creator !== detail.address || item.creatorName === detail.username) return item;
+        changed = true;
+        return { ...item, creatorName: detail.username };
+      });
+      if (changed) mixtapes = next;
+      updateOwnedMixtapesCreatorName(detail.address, detail.username);
+    };
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => window.removeEventListener('smol:username-changed', handleUsernameChanged);
   });
 
   // Owner list: load for the Yours view, and quietly for the amber "hidden" dot.

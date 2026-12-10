@@ -42,7 +42,7 @@
   const subtitle = $derived(
     pending
       ? (pending.failed ? 'Couldn’t create song' : 'Creating…')
-      : smol.Creator || smol.Username || smol.artist || smol.author || (smol.Address ? shortenAddress(smol.Address) : '')
+      : smol.Username || smol.Creator || smol.artist || smol.author || (smol.Address ? shortenAddress(smol.Address) : '')
   );
   async function copySongLink() {
     const url = new URL(`/${smol.Id}`, window.location.origin).href;

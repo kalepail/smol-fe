@@ -57,7 +57,7 @@
         {mixtape.title}
       </svelte:element>
       <p class="tabular truncate text-[13px] text-ink-2">
-        {songs}{#if showCreator && mixtape.creator}{' · '}{shortenAddress(mixtape.creator)}{/if}
+        {songs}{#if showCreator && mixtape.creator}{' · '}{mixtape.creatorName || shortenAddress(mixtape.creator)}{/if}
       </p>
       {#if reason}
         <p class="flex min-w-0 items-center gap-1 text-xs font-medium text-warning">

@@ -38,8 +38,8 @@
 
   function creatorOf(smol: Smol): string {
     return (
-      smol.Creator ||
       smol.Username ||
+      smol.Creator ||
       smol.artist ||
       smol.author ||
       (smol.Address ? shortenAddress(smol.Address) : '')
@@ -114,7 +114,19 @@
 
   onMount(() => {
     void loadSource(activeSource);
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      for (const item of items) {
+        if (item.Address === detail.address) {
+          item.Username = detail.username;
+          if (item.Creator) item.Creator = undefined;
+        }
+      }
+    };
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
     return () => {
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
       if (searchTimer) clearTimeout(searchTimer);
     };
   });

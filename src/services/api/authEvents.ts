@@ -35,15 +35,59 @@ export function getSafeBroadcastChannelCtor(): typeof BroadcastChannel | null {
 type AuthEventTarget = Pick<Window, 'addEventListener' | 'removeEventListener'>;
 
 export type AuthTransitionDetail = { action?: 'logout' };
+export interface ProfileUpdateDetail {
+  address: string;
+  username: string | null;
+}
+
+/**
+ * Notify mounted views and the audio player store in this tab that an account's
+ * display name changed.
+ */
+export function publishUsernameChanged(address: string, username: string | null): void {
+  if (!address || typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('smol:username-changed', { detail: { address, username } }));
+}
+
+/**
+ * Announce a display-name update to sibling tabs on `BroadcastChannel` without
+ * emitting `'auth-transition'` (which would abort in-flight signups or reset
+ * KALE balance).
+ */
+export function notifyProfileUpdated(
+  detail: ProfileUpdateDetail,
+  options?: { BroadcastChannelCtor?: typeof BroadcastChannel | null },
+): void {
+  const ChannelCtor =
+    options?.BroadcastChannelCtor !== undefined ? options.BroadcastChannelCtor : getSafeBroadcastChannelCtor();
+  if (!ChannelCtor) return;
+  try {
+    const channel = new ChannelCtor(AUTH_TRANSITION_CHANNEL);
+    channel.postMessage({
+      type: 'profile-updated',
+      address: detail.address,
+      username: detail.username,
+      source: AUTH_TRANSITION_SOURCE,
+    });
+    channel.close();
+  } catch {
+    // Ignore BroadcastChannel errors.
+  }
+}
 
 /**
  * Call `onTransition` whenever another tab signs in / out (BroadcastChannel,
- * plus the `smol_auth_transition` storage event). Returns an idempotent
- * unsubscribe.
+ * plus the `smol_auth_transition` storage event). Optionally calls
+ * `onProfileUpdate` on sibling-tab `'profile-updated'` messages without
+ * triggering an auth transition. Returns an idempotent unsubscribe.
  */
 export function subscribeAuthTransitions(
   onTransition: (detail?: AuthTransitionDetail) => void,
-  options?: { BroadcastChannelCtor?: typeof BroadcastChannel | null; target?: AuthEventTarget | null }
+  options?: {
+    BroadcastChannelCtor?: typeof BroadcastChannel | null;
+    target?: AuthEventTarget | null;
+    onProfileUpdate?: (detail: ProfileUpdateDetail) => void;
+  }
 ): () => void {
   let channel: BroadcastChannel | null = null;
   const ChannelCtor = options?.BroadcastChannelCtor !== undefined ? options.BroadcastChannelCtor : getSafeBroadcastChannelCtor();
@@ -51,8 +95,20 @@ export function subscribeAuthTransitions(
     if (ChannelCtor) {
       channel = new ChannelCtor(AUTH_TRANSITION_CHANNEL);
       channel.onmessage = (event: MessageEvent) => {
-        if (event.data?.type === 'auth-transition' && event.data.source !== AUTH_TRANSITION_SOURCE) {
+        if (event.data?.source === AUTH_TRANSITION_SOURCE) return;
+        if (event.data?.type === 'auth-transition') {
           onTransition(event.data.action === 'logout' ? { action: 'logout' } : undefined);
+        } else if (
+          event.data?.type === 'profile-updated' &&
+          options?.onProfileUpdate &&
+          typeof event.data.address === 'string' &&
+          event.data.address &&
+          (typeof event.data.username === 'string' || event.data.username === null)
+        ) {
+          options.onProfileUpdate({
+            address: event.data.address,
+            username: event.data.username,
+          });
         }
       };
     }

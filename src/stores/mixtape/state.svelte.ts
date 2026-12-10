@@ -1,4 +1,5 @@
 import type { MixtapeDraft, MixtapeTrack, Smol } from '../../types/domain';
+import { shortenAddress } from '../../utils/address';
 import { toMixtapeTrack } from '../../utils/track';
 import { dismissToastsByTag, toast } from '../toast.svelte';
 import { userState } from '../user.svelte';
@@ -379,6 +380,29 @@ if (typeof window !== 'undefined') {
       void flushPendingDraftSync({ keepalive: true });
     } else if (document.visibilityState === 'visible' && userState.contractId) {
       void loadMixtapeDraft({ force: true });
+    }
+  });
+  window.addEventListener('smol:username-changed', (event) => {
+    const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+    if (!detail?.address) return;
+    const nextCreator = detail.username?.trim() || shortenAddress(detail.address);
+    const patchTracks = (tracks: MixtapeTrack[]) => {
+      let changed = false;
+      const next = tracks.map((track) => {
+        if (track.creatorAddress !== detail.address || track.creator === nextCreator) return track;
+        changed = true;
+        return { ...track, creator: nextCreator };
+      });
+      return changed ? next : null;
+    };
+    const nextDraftTracks = patchTracks(mixtapeDraftState.tracks);
+    if (nextDraftTracks) mixtapeDraftState.tracks = nextDraftTracks;
+    for (const [owner, session] of Object.entries(editSlots.byOwner)) {
+      const nextEditTracks = patchTracks(session.tracks);
+      if (nextEditTracks) {
+        session.tracks = nextEditTracks;
+        persistOwner(owner);
+      }
     }
   });
 }

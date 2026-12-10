@@ -10,7 +10,7 @@ export interface Pagination {
 }
 
 export interface ArtistProfile {
-  Username: string;
+  Username: string | null;
   Address: string;
 }
 

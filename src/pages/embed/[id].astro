@@ -37,7 +37,8 @@ if (isOutage) {
   Astro.response.status = 404;
   Astro.response.headers.set('Cache-Control', 'no-store');
 } else {
-  Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+  Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+  Astro.response.headers.set('CDN-Cache-Control', 'no-store');
 }
 
 // Allow framing on oEmbed consumers/X while locking down all other resource origins.

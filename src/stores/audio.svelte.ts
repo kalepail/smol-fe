@@ -1,4 +1,5 @@
 import type { Smol } from '../types/domain';
+import { shortenAddress } from '../utils/address';
 import { toTrack, trackKey, type Track } from '../utils/track';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -411,6 +412,13 @@ export function updateTrack(track: Track) {
   if (track.liked !== undefined) {
     current.liked = track.liked;
   }
+  if (track.address && !current.address) {
+    current.address = track.address;
+  }
+  if (track.artist !== undefined && current.artist !== track.artist) {
+    current.artist = track.artist;
+    publishMetadata();
+  }
   const sourceChanged = current.src !== track.src;
   if (!sourceChanged) {
     current.fallbackSrc ??= track.fallbackSrc;
@@ -513,6 +521,29 @@ export function setTrackPublic(smolId: string, isPublic: 0 | 1 | undefined) {
   for (const track of state.queue) {
     if (track.smolId === smolId) track.public = isPublic;
   }
+}
+
+export function updateArtistName(address: string, username: string | null) {
+  if (!address) return;
+  const nextArtist = username?.trim() || shortenAddress(address);
+  let currentChanged = false;
+  if (state.track?.address === address && state.track.artist !== nextArtist) {
+    state.track.artist = nextArtist;
+    currentChanged = true;
+  }
+  for (const track of state.queue) {
+    if (track.address === address && track.artist !== nextArtist) {
+      track.artist = nextArtist;
+    }
+  }
+  if (currentChanged) publishMetadata();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('smol:username-changed', (event: Event) => {
+    const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+    if (detail?.address) updateArtistName(detail.address, detail.username);
+  });
 }
 
 export function removeSmolFromPlayer(smolId: string) {

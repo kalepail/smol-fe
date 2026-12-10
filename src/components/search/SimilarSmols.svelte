@@ -42,8 +42,22 @@
         foundSmol.Liked = detail.liked;
       }
     };
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      for (const item of results) {
+        if (item.Address === detail.address) {
+          item.Username = detail.username;
+          if (item.Creator) item.Creator = undefined;
+        }
+      }
+    };
     window.addEventListener('smol:like-changed', handleExternalLike);
-    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => {
+      window.removeEventListener('smol:like-changed', handleExternalLike);
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
+    };
   });
 
   async function loadSimilar(currentId: string, signal: AbortSignal) {

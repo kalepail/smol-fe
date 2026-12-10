@@ -370,8 +370,31 @@
       if (found?.Liked === detail.liked && likes.includes(detail.smolId) === detail.liked) return;
       applyLocalLike(detail.smolId, detail.liked);
     };
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      let changed = false;
+      for (const smol of results) {
+        if (smol.Address === detail.address) {
+          smol.Username = detail.username;
+          if (smol.Creator) smol.Creator = undefined;
+          changed = true;
+        }
+      }
+      if (loadedArtist && loadedArtist.Address === detail.address) {
+        loadedArtist = { ...loadedArtist, Username: detail.username };
+        changed = true;
+      }
+      if (changed) {
+        onDataLoaded?.({ smols: results, hasMore, artist: loadedArtist });
+      }
+    };
     window.addEventListener('smol:like-changed', handleExternalLike);
-    return () => window.removeEventListener('smol:like-changed', handleExternalLike);
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => {
+      window.removeEventListener('smol:like-changed', handleExternalLike);
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
+    };
   });
 
   $effect(() => {

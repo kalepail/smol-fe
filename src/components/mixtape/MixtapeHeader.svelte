@@ -106,7 +106,7 @@
               href={`/artists/${encodeURIComponent(mixtape.creator)}`}
               class="focus-ring inline-flex items-center gap-0.5 rounded font-medium text-accent hover:underline"
             >
-              <span>{shortenAddress(mixtape.creator)}</span>
+              <span>{mixtape.creatorName || shortenAddress(mixtape.creator)}</span>
               <Icon name="chevron-right" size={13} />
             </a>
             <span aria-hidden="true">·</span>

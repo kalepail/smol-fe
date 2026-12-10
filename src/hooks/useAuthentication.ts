@@ -12,6 +12,7 @@ import {
 import { e2eAuthSeams } from '../utils/authSeams';
 import { beginWalletAuthTransition, completeInteractiveWallet, signOutWallet } from '../utils/wallet';
 import { AuthGeneration, type LoginOutcome } from '../utils/authTransition';
+import { parseUsername, usernameProblem } from '../utils/username';
 
 /**
  * ONE per tab (shared by every `useAuthentication()` caller): a newer login,
@@ -67,7 +68,7 @@ export function useAuthentication() {
     await auth.requestsSettled();
     if (!auth.isCurrent(ticket)) return { committed: false };
 
-    await auth.trackRequest(submitLogin(import.meta.env.PUBLIC_API_URL, {
+    const loginResult = await auth.trackRequest(submitLogin(import.meta.env.PUBLIC_API_URL, {
       type: 'connect',
       challengeId,
       keyId: keyIdBase64,
@@ -76,7 +77,7 @@ export function useAuthentication() {
     }));
     if (!auth.isCurrent(ticket)) return { committed: false };
 
-    setUserAuth(contractId, keyIdBase64);
+    setUserAuth(contractId, keyIdBase64, loginResult.username);
     // Bind the singleton to THIS login's wallet (verified); if a stale restore
     // overwrote it meanwhile, the next getConnectedAccount() re-connects it.
     if (passkeyKit && walletConnected !== false) {
@@ -87,6 +88,12 @@ export function useAuthentication() {
   }
 
   async function signUp(username: string): Promise<LoginOutcome> {
+    const parsed = parseUsername(username);
+    if (!parsed.ok) {
+      throw new Error(usernameProblem(username) ?? 'Invalid username.');
+    }
+    const canonicalUsername = parsed.username;
+
     const transitionObserver = observeAuthTransitions();
     try {
       const seam = e2eAuthSeams();
@@ -100,21 +107,28 @@ export function useAuthentication() {
       if (hasCompetingAuthEvent()) return { committed: false };
 
       const { rawResponse, keyIdBase64, contractId, signedTx } = seam?.createWallet
-        ? await seam.createWallet('smol.xyz', `SMOL — ${username}`, { challenge, rpId })
-        : await passkeyKit!.account.createWallet('smol.xyz', `SMOL — ${username}`, { challenge, rpId });
+        ? await seam.createWallet('smol.xyz', `SMOL — ${canonicalUsername}`, { challenge, rpId })
+        : await passkeyKit!.account.createWallet('smol.xyz', `SMOL — ${canonicalUsername}`, { challenge, rpId });
 
       await auth.requestsSettled();
       return await createAccountSession({
         apiUrl: import.meta.env.PUBLIC_API_URL,
-        payload: { type: 'create', challengeId, keyId: keyIdBase64, contractId, response: rawResponse, username },
+        payload: {
+          type: 'create',
+          challengeId,
+          keyId: keyIdBase64,
+          contractId,
+          response: rawResponse,
+          username: canonicalUsername,
+        },
         deployWallet: () => (seam?.send ? seam.send(signedTx) : passkeyKit!.send(signedTx)),
         fetchImpl: fetchSignup,
         // A newer transition in this tab, or one from another tab / sibling
         // origin, owns the session: keep it.
         hasCompetingAuthEvent,
-        commitSession: () => {
+        commitSession: ({ username: serverUsername }) => {
           transitionObserver.close();
-          setUserAuth(contractId, keyIdBase64);
+          setUserAuth(contractId, keyIdBase64, serverUsername ?? canonicalUsername);
           if (passkeyKit && !seam?.createWallet) {
             completeInteractiveWallet(passkeyKit, walletTicket, contractId, keyIdBase64);
           }

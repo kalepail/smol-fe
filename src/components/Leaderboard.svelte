@@ -8,8 +8,10 @@
   import Skeleton from './ui/Skeleton.svelte';
   import StateFeedback from './ui/StateFeedback.svelte';
 
+  const CURATOR_ADDRESS = 'CDCDY5JNIN7PFCE2HVGV6JXPGUBABOEAUZILNJW3E2RS4TAC6TAXB4SW';
+
   interface LeaderboardEntry {
-    username: string;
+    username: string | null;
     address: string;
     songCount: number;
     totalPlays: number;
@@ -60,48 +62,66 @@
     } else {
       loading = false;
     }
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      for (const smol of smols) {
+        if (smol.Address === detail.address) {
+          smol.Username = detail.username;
+        }
+      }
+      const existingIndex = users.findIndex((u) => u.Address === detail.address);
+      if (existingIndex >= 0) {
+        users = users.map((u, i) => (i === existingIndex ? { ...u, Username: detail.username } : u));
+      } else if (smols.some((s) => s.Address === detail.address)) {
+        users = [...users, { Address: detail.address, Username: detail.username }];
+      }
+    };
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => window.removeEventListener('smol:username-changed', handleUsernameChanged);
   });
 
   const leaderboardData = $derived.by(() => {
-    if (!smols.length || !users.length) return [] as LeaderboardEntry[];
+    if (!smols.length) return [] as LeaderboardEntry[];
 
-    const songCounts: Record<string, number> = {};
-    const playCounts: Record<string, number> = {};
-    const viewCounts: Record<string, number> = {};
-
-    for (const smol of smols) {
-      if (!smol.Address) continue;
-      songCounts[smol.Address] = (songCounts[smol.Address] || 0) + 1;
-      if (typeof smol.Plays === 'number') {
-        playCounts[smol.Address] = (playCounts[smol.Address] || 0) + smol.Plays;
-      }
-      if (typeof smol.Views === 'number') {
-        viewCounts[smol.Address] = (viewCounts[smol.Address] || 0) + smol.Views;
-      }
+    const usernamesByAddress = new Map<string, string | null>();
+    for (const user of users) {
+      if (!user.Address) continue;
+      const trimmed = typeof user.Username === 'string' && user.Username.trim() ? user.Username.trim() : null;
+      usernamesByAddress.set(user.Address, trimmed);
     }
 
-    return users
-      .map((user): LeaderboardEntry => {
-        const songCount = songCounts[user.Address] || 0;
-        const totalPlays = playCounts[user.Address] || 0;
-        const totalViews = viewCounts[user.Address] || 0;
-        const totalPoints = songCount * 5 + totalViews + totalPlays * 2;
-        return {
-          username: user.Username,
-          address: user.Address,
-          songCount,
-          totalPlays,
-          totalViews,
-          totalPoints,
+    const byAddress = new Map<string, LeaderboardEntry>();
+    for (const smol of smols) {
+      const addr = smol.Address;
+      if (!addr || addr === CURATOR_ADDRESS) continue;
+      const smolName = typeof smol.Username === 'string' && smol.Username.trim() ? smol.Username.trim() : null;
+      let entry = byAddress.get(addr);
+      if (!entry) {
+        entry = {
+          username: smolName ?? usernamesByAddress.get(addr) ?? null,
+          address: addr,
+          songCount: 0,
+          totalPlays: 0,
+          totalViews: 0,
+          totalPoints: 0,
         };
-      })
-      .filter((entry) => entry.username !== 'kalepail')
-      .sort((a, b) =>
-        b.totalPoints - a.totalPoints ||
-        b.totalPlays - a.totalPlays ||
-        b.totalViews - a.totalViews ||
-        b.songCount - a.songCount
-      );
+        byAddress.set(addr, entry);
+      } else if (!entry.username && smolName) {
+        entry.username = smolName;
+      }
+      entry.songCount += 1;
+      if (typeof smol.Plays === 'number') entry.totalPlays += smol.Plays;
+      if (typeof smol.Views === 'number') entry.totalViews += smol.Views;
+      entry.totalPoints = entry.songCount * 5 + entry.totalViews + entry.totalPlays * 2;
+    }
+
+    return [...byAddress.values()].sort((a, b) =>
+      b.totalPoints - a.totalPoints ||
+      b.totalPlays - a.totalPlays ||
+      b.totalViews - a.totalViews ||
+      b.songCount - a.songCount
+    );
   });
 </script>
 

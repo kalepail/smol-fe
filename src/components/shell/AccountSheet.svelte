@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { userState } from '../../stores/user.svelte';
+  import { refreshSessionFromServer, userState } from '../../stores/user.svelte';
   import { balanceState, updateContractBalance } from '../../stores/balance.svelte';
   import {
     mixtapeDraftState,
@@ -18,6 +18,7 @@
   import '../ui/ownerIcons';
   import Button from '../ui/Button.svelte';
   import Loader from '../ui/Loader.svelte';
+  import DisplayNameEditor from '../account/DisplayNameEditor.svelte';
 
   interface Props {
     open: boolean;
@@ -42,9 +43,15 @@
 
   // KALE balance: the TopBar already auto-loads it, so this is a free no-op
   // while fresh (15s SWR) or in flight; otherwise it revalidates on open.
+  // Also silently refresh /session so cross-device display name edits show up.
   $effect(() => {
     const wallet = userState.contractId;
-    if (open && wallet) untrack(() => void updateContractBalance(wallet));
+    if (open && wallet) {
+      untrack(() => {
+        void updateContractBalance(wallet);
+        void refreshSessionFromServer(import.meta.env.PUBLIC_API_URL);
+      });
+    }
   });
 
   const sheetBalance = $derived(
@@ -96,6 +103,10 @@
     <div class="space-y-4">
       <!-- Wallet summary -->
       <div class="rounded-[var(--radius-control)] bg-surface-1 p-3.5 ring-1 ring-inset ring-line">
+        <div class="mb-3 border-b border-line pb-3">
+          <DisplayNameEditor />
+        </div>
+
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <p class="text-xs text-ink-2">Wallet</p>
@@ -248,6 +259,18 @@
           </span>
         </button>
         {/if}
+
+        <a
+          href={`/artists/${encodeURIComponent(userState.contractId)}`}
+          onclick={onClose}
+          class="focus-ring flex min-h-12 items-center justify-between px-3.5 text-sm font-medium text-ink-1 hover:bg-white/5"
+        >
+          <span class="flex items-center gap-3">
+            <Icon name="user" size={18} class="text-ink-2" />
+            <span>Public profile</span>
+          </span>
+          <Icon name="chevron-right" size={16} class="text-ink-3" />
+        </a>
 
         <a
           href="/account"

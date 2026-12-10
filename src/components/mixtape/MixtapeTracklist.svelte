@@ -84,8 +84,11 @@
               {smolTrack?.Title ?? 'Untitled track'}
             </a>
             <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
-              {#if smolTrack?.Address}
-                <span class="font-mono truncate">{shortenAddress(smolTrack.Address)}</span>
+              {#if smolTrack?.Username || smolTrack?.Creator || smolTrack?.Address}
+                {@const hasNamedCreator = Boolean(smolTrack.Username || smolTrack.Creator)}
+                <span class={hasNamedCreator ? 'truncate' : 'font-mono truncate'}>
+                  {smolTrack.Username || smolTrack.Creator || shortenAddress(smolTrack.Address)}
+                </span>
               {/if}
               {#if smolTrack?.lyrics?.style?.length}
                 <span class="hidden sm:inline-flex gap-1">

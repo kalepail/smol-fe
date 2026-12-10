@@ -2,6 +2,7 @@
   import { authSheetState, closeAuthSheet, type AuthSheetMode } from '../../stores/authSheet.svelte';
   import { useAuthentication } from '../../hooks/useAuthentication';
   import { toast } from '../../stores/toast.svelte';
+  import { parseUsername, USERNAME_HINT, USERNAME_MAX_RAW_LENGTH, usernameProblem } from '../../utils/username';
   import Sheet from '../ui/Sheet.svelte';
   import SegmentedControl from '../ui/SegmentedControl.svelte';
   import Button from '../ui/Button.svelte';
@@ -46,15 +47,19 @@
 
   async function handleSignUp(event: SubmitEvent) {
     event.preventDefault();
-    const trimmed = username.trim();
-    if (!trimmed) {
+    if (!username.trim()) {
       error = 'Enter a username to create an account.';
+      return;
+    }
+    const parsed = parseUsername(username);
+    if (!parsed.ok) {
+      error = usernameProblem(username);
       return;
     }
     error = null;
     submitting = true;
     try {
-      const { committed } = await authHook.signUp(trimmed);
+      const { committed } = await authHook.signUp(parsed.username);
       username = '';
       if (committed) {
         toast.success('Account created.');
@@ -119,11 +124,16 @@
             type="text"
             name="username"
             autocomplete="username"
+            maxlength={USERNAME_MAX_RAW_LENGTH}
             bind:value={username}
+            oninput={() => {
+              if (error) error = null;
+            }}
             placeholder="Pick a display name"
             disabled={submitting}
             class="input-ring min-h-11 w-full rounded-[var(--radius-control)] bg-surface-1 px-3 py-2.5 text-base text-ink-1 ring-1 ring-inset ring-line-strong placeholder:text-ink-3"
           />
+          <span class="mt-1.5 block text-xs leading-relaxed text-ink-3">{USERNAME_HINT}</span>
         </label>
 
         <p class="text-xs leading-relaxed text-ink-2">

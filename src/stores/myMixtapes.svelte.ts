@@ -137,6 +137,19 @@ export function findOwnedMixtape(id: string | null | undefined): OwnedMixtape | 
   return myMixtapesState.items.find((item) => item.id === id);
 }
 
+/** Patch creatorName in place on cached owner mixtapes after a display-name update. */
+export function updateOwnedMixtapesCreatorName(address: string, username: string | null) {
+  if (!address || myMixtapesState.items.length === 0) return;
+  const nextName = typeof username === 'string' && username.trim() ? username.trim() : null;
+  let changed = false;
+  const next = myMixtapesState.items.map((item) => {
+    if (item.creator !== address || item.creatorName === nextName) return item;
+    changed = true;
+    return { ...item, creatorName: nextName };
+  });
+  if (changed) myMixtapesState.items = next;
+}
+
 const countsDerived = $derived.by(() => {
   let listed = 0;
   let hidden = 0;

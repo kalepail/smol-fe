@@ -29,7 +29,7 @@ const DEFAULT_TIMEOUT = 30_000;
 const LONG_TIMEOUT = 60_000;
 
 // In-flight GET request deduplication
-const inflightGets = import.meta.env.SSR ? null : new Map<string, Promise<Response>>();
+const inflightGets = typeof import.meta.env !== 'undefined' && import.meta.env.SSR ? null : new Map<string, Promise<Response>>();
 
 function rawFetch(
   input: RequestInfo | URL,

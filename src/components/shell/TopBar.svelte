@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { navigate } from 'astro:transitions/client';
-  import { clearUserAuth, getSessionGeneration, refreshSessionFromServer, syncUserAuthFromSsr, userState, verifyInitialSession } from '../../stores/user.svelte';
+  import { clearUserAuth, getSessionGeneration, refreshSessionFromServer, setUserUsername, syncUserAuthFromSsr, userState, verifyInitialSession } from '../../stores/user.svelte';
   import {
     mixtapeActive,
     mixtapeEditState,
@@ -22,7 +22,7 @@
     resetBalance,
   } from '../../stores/balance.svelte';
   import { formatCompactKaleBalance, formatKaleBalance } from '../../utils/kaleFormatting';
-  import { isLocalAuthEpoch, readAuthEpochCookie, subscribeAuthTransitions } from '../../services/api/authEvents';
+  import { isLocalAuthEpoch, publishUsernameChanged, readAuthEpochCookie, subscribeAuthTransitions } from '../../services/api/authEvents';
   import { e2eSeams } from '../../utils/collectSeams';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -169,7 +169,11 @@
     function handleVisibility() {
       if (document.visibilityState !== 'visible') return;
       const epoch = readAuthEpochCookie();
-      if (epoch !== lastEpoch && !isLocalAuthEpoch(epoch)) void refreshSession();
+      if (epoch !== lastEpoch && !isLocalAuthEpoch(epoch)) {
+        void refreshSession();
+      } else if (userState.contractId) {
+        void refreshSessionFromServer(import.meta.env.PUBLIC_API_URL, fetch, { profileOnly: true });
+      }
     }
 
     // An auth change while Astro fetches the next document supersedes that
@@ -198,17 +202,27 @@
     document.addEventListener('astro:page-load', handleNavigationSync);
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('smol:playlist-changed', handlePlaylistChanged);
-    const unsubscribeAuth = subscribeAuthTransitions((detail) => {
-      if (detail?.action === 'logout') {
-        lastEpoch = readAuthEpochCookie();
-        if (userState.contractId) {
-          clearUserAuth();
-          resetBalance();
+    const unsubscribeAuth = subscribeAuthTransitions(
+      (detail) => {
+        if (detail?.action === 'logout') {
+          lastEpoch = readAuthEpochCookie();
+          if (userState.contractId) {
+            clearUserAuth();
+            resetBalance();
+          }
+          return;
         }
-        return;
-      }
-      void refreshSession();
-    });
+        void refreshSession();
+      },
+      {
+        onProfileUpdate: ({ address, username }) => {
+          if (userState.contractId === address) {
+            setUserUsername(username);
+          }
+          publishUsernameChanged(address, username);
+        },
+      },
+    );
     return () => {
       document.removeEventListener('astro:before-preparation', handleBeforePreparation);
       document.removeEventListener('astro:before-swap', handleBeforeSwap);
@@ -409,7 +423,11 @@
             {#if headerBalance !== null || headerBalanceLoading}
               <span aria-hidden="true" class="text-ink-3">·</span>
             {/if}
-            <span class="font-mono text-xs text-ink-2">{shortenAddress(userState.contractId)}</span>
+            {#if userState.username}
+              <span data-account-name class="max-w-[9rem] truncate text-xs text-ink-2">{userState.username}</span>
+            {:else}
+              <span data-account-name class="font-mono text-xs text-ink-2">{shortenAddress(userState.contractId)}</span>
+            {/if}
           </span>
         </button>
       {:else}

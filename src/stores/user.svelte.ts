@@ -1,4 +1,4 @@
-import { readAuthEpochCookie } from '../services/api/authEvents.ts';
+import { publishUsernameChanged, readAuthEpochCookie } from '../services/api/authEvents.ts';
 
 interface SessionIdentity {
   contractId: string | null;
@@ -19,9 +19,14 @@ export function readSsrSession(): SessionIdentity {
  * back to the same wallet. Not reactive: it only stamps wallet action tickets.
  */
 let sessionGeneration = 0;
+let profileRevision = 0;
 
 export function getSessionGeneration(): number {
   return sessionGeneration;
+}
+
+export function getProfileRevision(): number {
+  return profileRevision;
 }
 
 /**
@@ -42,18 +47,56 @@ export function captureSessionTicket(): SessionTicket | null {
   return { contractId, keyId, generation: sessionGeneration };
 }
 
+/** True iff `ticket` still matches the active account, key, and session generation. */
+export function isSessionTicketCurrent(ticket: SessionTicket): boolean {
+  return (
+    userState.contractId === ticket.contractId &&
+    userState.keyId === ticket.keyId &&
+    sessionGeneration === ticket.generation
+  );
+}
+
+function normalizeUsername(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export const userState = $state<{
   contractId: string | null;
   keyId: string | null;
+  username: string | null;
   walletConnected: boolean;
 }>({
   ...readSsrSession(),
+  username: null,
   walletConnected: false,
 });
 
-function reconcileSession({ contractId, keyId }: SessionIdentity): boolean {
-  if (userState.contractId === contractId && userState.keyId === keyId) return false;
-  if (contractId && keyId) setUserAuth(contractId, keyId);
+function reconcileSession(
+  { contractId, keyId }: SessionIdentity,
+  username?: string | null,
+  options?: { expectedProfileRevision?: number; profileOnly?: boolean },
+): boolean {
+  if (userState.contractId === contractId && userState.keyId === keyId) {
+    if (username !== undefined && contractId && keyId) {
+      if (
+        options?.expectedProfileRevision !== undefined &&
+        profileRevision !== options.expectedProfileRevision
+      ) {
+        return false;
+      }
+      const next = normalizeUsername(username);
+      if (userState.username !== next) {
+        profileRevision++;
+        userState.username = next;
+        publishUsernameChanged(contractId, next);
+      }
+    }
+    return false;
+  }
+  if (options?.profileOnly) return false;
+  if (contractId && keyId) setUserAuth(contractId, keyId, username ?? null);
   else clearUserAuth();
   return true;
 }
@@ -62,7 +105,7 @@ export function syncUserAuthFromSsr(): boolean {
   return reconcileSession(readSsrSession());
 }
 
-let pendingRefresh: { epoch: string | null; promise: Promise<boolean> } | null = null;
+let pendingRefresh: { epoch: string | null; profileOnly: boolean; promise: Promise<boolean> } | null = null;
 let initialSessionVerified = false;
 
 /** Run at most one background /session check per tab load (self-heals stale/rotated cookies). */
@@ -73,34 +116,45 @@ export function verifyInitialSession(apiUrl: string, fetchImpl: typeof fetch = f
   return refreshSessionFromServer(apiUrl, fetchImpl);
 }
 
-export function refreshSessionFromServer(apiUrl: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export function refreshSessionFromServer(
+  apiUrl: string,
+  fetchImpl: typeof fetch = fetch,
+  options?: { profileOnly?: boolean },
+): Promise<boolean> {
+  const profileOnly = options?.profileOnly === true;
   const epoch = readAuthEpochCookie();
   if (pendingRefresh) {
-    if (pendingRefresh.epoch === epoch) return pendingRefresh.promise;
-    // A transition during a read needs a fresh request with the new cookie.
-    return pendingRefresh.promise.then(() => refreshSessionFromServer(apiUrl, fetchImpl));
+    if (pendingRefresh.epoch === epoch && (profileOnly || !pendingRefresh.profileOnly)) {
+      return pendingRefresh.promise;
+    }
+    // A transition or upgrade from profileOnly -> full refresh needs a fresh request.
+    return pendingRefresh.promise.then(() => refreshSessionFromServer(apiUrl, fetchImpl, options));
   }
 
   const generation = sessionGeneration;
+  const reqProfileRev = profileRevision;
   const promise = Promise.resolve().then(async () => {
     const response = await fetchImpl(`${apiUrl}/session`, { credentials: 'include' });
     if (response.status !== 200) return false;
     const session = await response.json();
     if (!session || generation !== sessionGeneration || epoch !== readAuthEpochCookie()) return false;
 
-    const { authenticated, contractId, keyId } = session;
+    const { authenticated, contractId, keyId, username } = session;
     if (authenticated === true && typeof contractId === 'string' && contractId && typeof keyId === 'string' && keyId) {
-      return reconcileSession({ contractId, keyId });
+      return reconcileSession({ contractId, keyId }, normalizeUsername(username), {
+        expectedProfileRevision: reqProfileRev,
+        profileOnly,
+      });
     }
     if (authenticated === false && contractId === null && keyId === null) {
-      return reconcileSession(EMPTY_SESSION);
+      return reconcileSession(EMPTY_SESSION, undefined, { profileOnly });
     }
     return false;
   }).catch(() => false).finally(() => {
-    pendingRefresh = null;
+    if (pendingRefresh?.promise === promise) pendingRefresh = null;
   });
 
-  pendingRefresh = { epoch, promise };
+  pendingRefresh = { epoch, profileOnly, promise };
   return promise;
 }
 
@@ -108,10 +162,12 @@ export function isAuthenticated(): boolean {
   return userState.contractId !== null && userState.keyId !== null;
 }
 
-export function setUserAuth(contractId: string | null, keyId: string | null) {
+export function setUserAuth(contractId: string | null, keyId: string | null, username: string | null = null) {
   sessionGeneration++;
+  profileRevision++;
   userState.contractId = contractId;
   userState.keyId = keyId;
+  userState.username = contractId && keyId ? normalizeUsername(username) : null;
   userState.walletConnected = false;
   if (typeof document !== 'undefined') {
     const { dataset } = document.documentElement;
@@ -120,6 +176,13 @@ export function setUserAuth(contractId: string | null, keyId: string | null) {
   }
 }
 
+/** Update the signed-in user's display name in place without bumping `sessionGeneration` or resetting wallet state. */
+export function setUserUsername(username: string | null) {
+  if (!userState.contractId || !userState.keyId) return;
+  profileRevision++;
+  userState.username = normalizeUsername(username);
+}
+
 export function clearUserAuth() {
-  setUserAuth(null, null);
+  setUserAuth(null, null, null);
 }

@@ -11,6 +11,7 @@ export interface Track {
   fallbackSrc?: string;
   title: string;
   artist?: string;
+  address?: string;
   coverUrl: string;
   liked?: boolean;
   public?: number;
@@ -21,15 +22,17 @@ export function trackKey(smolId: string, musicId: string): string {
 }
 
 export function toMixtapeTrack(smol: Smol) {
+  const canonicalUsername = typeof smol.Username === 'string' && smol.Username.trim() ? smol.Username.trim() : null;
   return {
     id: smol.Id,
     title: smol.Title || 'Untitled Smol',
     creator:
+      canonicalUsername ||
       smol.Creator ||
-      smol.Username ||
       smol.artist ||
       smol.author ||
       (smol.Address ? shortenAddress(smol.Address) : null),
+    creatorAddress: smol.Address,
     coverUrl: `${API_URL}/image/${smol.Id}.png`,
     public: smol.Public,
   } satisfies MixtapeTrack;
@@ -52,6 +55,7 @@ export function toTrack(smol: Smol, take?: SongData): Track | null {
     fallbackSrc: complete && take?.audio !== src ? take?.audio : undefined,
     title,
     artist: creator ?? undefined,
+    ...(smol.Address ? { address: smol.Address } : {}),
     coverUrl,
     liked: smol.Liked,
     public: smol.Public === 0 || smol.Public === 1 ? smol.Public : undefined,

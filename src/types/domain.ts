@@ -8,7 +8,7 @@ export interface Smol {
   Id: string;
   Title: string;
   Creator?: string;
-  Username?: string;
+  Username?: string | null;
   artist?: string;
   author?: string;
   Song_1?: string;
@@ -37,6 +37,7 @@ export interface MixtapeTrack {
   title: string;
   coverUrl: string | null;
   creator: string | null;
+  creatorAddress?: string;
   public?: number;
 }
 
@@ -77,7 +78,7 @@ export interface SmolDetailResponse {
     Title: string;
     Address?: string;
     Creator?: string;
-    Username?: string;
+    Username?: string | null;
     artist?: string;
     author?: string;
     Song_1?: string;

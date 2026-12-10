@@ -156,11 +156,23 @@
         foundSmol.Liked = detail.liked;
       }
     };
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (!detail?.address) return;
+      for (const item of results) {
+        if (item.Address === detail.address) {
+          item.Username = detail.username;
+          if (item.Creator) item.Creator = undefined;
+        }
+      }
+    };
     document.addEventListener('astro:page-load', handlePageLoad);
     window.addEventListener('smol:like-changed', handleExternalLike);
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
     return () => {
       document.removeEventListener('astro:page-load', handlePageLoad);
       window.removeEventListener('smol:like-changed', handleExternalLike);
+      window.removeEventListener('smol:username-changed', handleUsernameChanged);
     };
   });
 </script>

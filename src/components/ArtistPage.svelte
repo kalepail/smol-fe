@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import SmolGrid from './smol/SmolGrid.svelte';
   import Button from './ui/Button.svelte';
   import CoverArt from './ui/CoverArt.svelte';
@@ -24,6 +25,23 @@
     hasMore: boolean;
     artist?: ArtistProfile | null;
   } | null>(null);
+  let usernameOverride = $state<{ address: string; username: string | null } | null>(null);
+
+  $effect(() => {
+    address;
+    usernameOverride = null;
+  });
+
+  onMount(() => {
+    const handleUsernameChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ address: string; username: string | null }>).detail;
+      if (detail?.address === address) {
+        usernameOverride = { address: detail.address, username: detail.username };
+      }
+    };
+    window.addEventListener('smol:username-changed', handleUsernameChanged);
+    return () => window.removeEventListener('smol:username-changed', handleUsernameChanged);
+  });
 
   const clientData = $derived(loadedData?.address === address ? loadedData : null);
   const artistSmols = $derived(clientData ? clientData.smols : (initialData?.smols ?? []));
@@ -31,10 +49,12 @@
     clientData?.artist !== undefined ? clientData.artist : (initialData?.artist ?? null)
   );
   const resolvedUsername = $derived(
-    resolvedArtist?.Username ||
-      artistSmols.find((smol) => smol.Username || smol.Creator)?.Username ||
-      artistSmols.find((smol) => smol.Username || smol.Creator)?.Creator ||
-      null
+    usernameOverride?.address === address
+      ? usernameOverride.username
+      : resolvedArtist?.Username ||
+          artistSmols.find((smol) => smol.Username || smol.Creator)?.Username ||
+          artistSmols.find((smol) => smol.Username || smol.Creator)?.Creator ||
+          null
   );
   const hasUsername = $derived(Boolean(resolvedUsername));
   const displayName = $derived(resolvedUsername || shortenAddress(address));
