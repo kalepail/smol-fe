@@ -6,7 +6,7 @@ Web frontend for [SMOL](https://smol.xyz) — AI music generation, mixtapes, and
 
 - **Music generation (`/create`):** Classic (`aisonggenerator v6`, 2 takes, ~2–6 min) and ElevenLabs (`music_v2_5`, 1 take, ~1 min) with live daily quotas, mode-aware prompt limits (`2,280` lyrical / `380` instrumental), Public/Private visibility, Remix prompt, and live step progress.
 - **Track pages (`/[id]`):** Single-take (`m:ss` in hero meta) and multi-take (`Use as main take` + per-take durations) playback, expandable lyrics, style chips, private-song `noindex`, and mint/trade actions.
-- **Mixtapes (`/mixtapes`, `/mixtapes/[id]`):** Public gallery, local autosaved draft builder, Play All, and batch song collection. Collect approvals require Web Locks for cross-tab coordination.
+- **Mixtapes (`/mixtapes`, `/mixtapes/[id]`):** Public gallery, server-backed draft cart (`/mixtapes/draft`) plus local edit slots, Play All, and batch song collection. Collect approvals require Web Locks for cross-tab coordination.
 - **Library & discovery:** Home feed (`/`), semantic public search (`/search`), owner-scoped `/created?q=` filter (including private songs), `/liked`, `/artists/[address]`, `/playlist/[id]`, and `/account` (inline KALE balance + Send KALE).
 - **Passkey smart wallets:** Passwordless WebAuthn authentication via `passkey-kit@0.12.0` + Stellar SDK `14.4.3` + Soroban contract bindings (`ext/smol-sdk`, `ext/comet-sdk`).
 

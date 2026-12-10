@@ -60,7 +60,7 @@
   const sessionOwner = $derived(userState.contractId ?? (shellSynced ? null : initialMineOwner));
   const signedIn = $derived(Boolean(sessionOwner));
 
-  // Device-local state (drafts in localStorage) only after mount, so SSR and hydration render the same tree.
+  // Client-hydrated draft cart and local edit slots only after mount, so SSR and hydration render the same tree.
   let mounted = $state(false);
   const draftCount = $derived(mounted ? mixtapeDraftState.tracks.length : 0);
   const hasDraft = $derived(mounted && mixtapeDraftHasContent.current);

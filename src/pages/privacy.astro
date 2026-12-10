@@ -1,7 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 
-const LAST_UPDATED = 'December 6, 2026';
+const LAST_UPDATED = 'December 9, 2026';
 ---
 
 <Layout
@@ -38,8 +38,8 @@ const LAST_UPDATED = 'December 6, 2026';
           <li>
             <strong class="font-medium text-ink-1">No ad trackers:</strong> SMOL uses essential session cookies
             (<code class="font-mono text-xs text-ink-1">smol_token</code> and{' '}
-            <code class="font-mono text-xs text-ink-1">smol_auth_epoch</code>) and lightweight browser storage for drafts
-            and UI preferences—no third-party advertising or behavioral tracking cookies.
+            <code class="font-mono text-xs text-ink-1">smol_auth_epoch</code>) and lightweight browser storage for local
+            UI preferences and in-progress mixtape edits—no third-party advertising or behavioral tracking cookies.
           </li>
           <li>
             <strong class="font-medium text-ink-1">Public by design:</strong> Public songs, mixtapes, and all Stellar
@@ -65,7 +65,7 @@ const LAST_UPDATED = 'December 6, 2026';
             <li>
               <strong class="font-medium text-ink-1">Content &amp; library activity:</strong> Song prompts, custom or
               generated lyrics, titles, style tags, visibility settings (Public or Private), generated audio and cover
-              art, likes, and mixtapes.
+              art, likes, mixtapes, and unpublished mixtape drafts saved to your account.
             </li>
             <li>
               <strong class="font-medium text-ink-1">Public blockchain data:</strong> Wallet contract deployments, song
@@ -96,7 +96,8 @@ const LAST_UPDATED = 'December 6, 2026';
             </li>
             <li>
               <strong class="font-medium text-ink-1">Browser local storage:</strong> Used strictly on your device to save
-              UI state such as your preferred generator engine and unsaved mixtape drafts.
+              UI state such as your preferred generator engine, playback volume, and in-progress edits to existing
+              mixtapes. Unpublished new mixtape drafts are saved to your SMOL account so they sync across devices.
             </li>
             <li>
               <strong class="font-medium text-ink-1">No ad tracking:</strong> We do not load third-party ad networks,
@@ -173,9 +174,9 @@ const LAST_UPDATED = 'December 6, 2026';
             make a private request from a browser, including if you no longer have the app or your passkey.
           </p>
           <p>
-            You can delete your off-chain songs and mixtapes directly in SMOL, sign out to remove your session cookie, and
-            clear local drafts anytime in your browser settings. Short-lived rate-limit and play-deduplication state
-            expires automatically.
+            You can delete your off-chain songs, mixtapes, and saved mixtape draft directly in SMOL, sign out to remove
+            your session cookie, and clear local UI state anytime in your browser settings. Short-lived rate-limit and
+            play-deduplication state expires automatically.
           </p>
           <p>
             Because blockchains are append-only, SMOL cannot modify or erase wallet addresses, mints, or transactions

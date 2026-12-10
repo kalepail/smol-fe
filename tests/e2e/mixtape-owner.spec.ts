@@ -1425,4 +1425,47 @@ test.describe('Switching draft slots with a private song', () => {
     expect(await page.evaluate(() => localStorage.getItem('smol:mixtape-draft'))).toBeNull();
     await tabB.close();
   });
+
+  test('failed POST /mixtapes/draft/tracks reconciles back to server truth and allows retry', async ({ page, context }) => {
+    await signInAs(context, 'u2');
+    await page.goto('/');
+
+    // Enter draft browsing mode so track add buttons are visible.
+    await page.getByRole('button', { name: 'You and library' }).click();
+    await openDialog(page, 'Your library').getByRole('button', { name: 'New mixtape' }).click();
+    await openDialog(page).getByRole('button', { name: 'Close' }).click();
+
+    // Fail the first POST /mixtapes/draft/tracks with HTTP 500.
+    let failedOnce = false;
+    await page.route(`${api}/mixtapes/draft/tracks`, async (route) => {
+      if (!failedOnce && route.request().method() === 'POST') {
+        failedOnce = true;
+        await route.fulfill({
+          status: 500,
+          headers: { ...cors, 'Content-Type': 'text/plain' },
+          body: 'Internal Server Error',
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    const reconcileGet = page.waitForResponse(
+      (res) => res.url() === `${api}/mixtapes/draft` && res.request().method() === 'GET' && res.status() === 200,
+    );
+
+    await page.getByRole('button', { name: 'Add First Track to mixtape' }).click();
+    await expect(toasts(page).filter({ hasText: 'Couldn’t save that song to your mixtape draft. Please try again.' })).toBeVisible();
+    await reconcileGet;
+
+    // Optimistic track was rolled back; Add button is restored and server draft stays empty.
+    await expect(page.getByRole('button', { name: 'Open mixtape draft (1)' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add First Track to mixtape' })).toBeVisible();
+    expect((await getServerDraft(page)).Smols).toEqual([]);
+
+    // Retrying the same track now succeeds.
+    await page.getByRole('button', { name: 'Add First Track to mixtape' }).click();
+    await expect(page.getByRole('button', { name: 'Open mixtape draft (1)' })).toBeVisible();
+    expect((await getServerDraft(page)).Smols.map((t) => t.Id)).toEqual(['first-smol']);
+  });
 });

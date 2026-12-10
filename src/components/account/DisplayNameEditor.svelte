@@ -18,6 +18,7 @@
     usernameProblem,
   } from '../../utils/username';
   import Button from '../ui/Button.svelte';
+  import Skeleton from '../ui/Skeleton.svelte';
 
   let editing = $state(false);
   let draft = $state('');
@@ -130,7 +131,7 @@
           bind:this={inputEl}
           type="text"
           name="displayName"
-          autocomplete="username"
+          autocomplete="off"
           maxlength={USERNAME_MAX_RAW_LENGTH}
           bind:value={draft}
           oninput={() => {
@@ -188,6 +189,28 @@
         onclick={startEdit}
       >
         <span>Edit</span>
+      </Button>
+    </div>
+  {:else if userState.usernameStatus === 'loading'}
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <p class="text-xs text-ink-2">Display name</p>
+        <Skeleton variant="line" class="mt-1.5 w-28" />
+      </div>
+    </div>
+  {:else if userState.usernameStatus === 'error'}
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <p class="text-xs text-ink-2">Display name</p>
+        <p data-display-name class="mt-0.5 text-sm text-ink-3">Unavailable</p>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="min-h-11 shrink-0"
+        onclick={() => void refreshSessionFromServer(import.meta.env.PUBLIC_API_URL)}
+      >
+        <span>Retry</span>
       </Button>
     </div>
   {:else}

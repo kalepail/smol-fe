@@ -5,6 +5,7 @@ import { dismissToastsByTag, toast } from '../toast.svelte';
 import { userState } from '../user.svelte';
 import { openAuthSheet } from '../authSheet.svelte';
 import { createLatestGate } from '../../utils/latestRequest';
+import { removeItem } from '../../services/localStorage';
 import {
   addMixtapeDraftTrack,
   deleteMixtapeDraft,
@@ -125,7 +126,7 @@ function getDraftChannel(): BroadcastChannel | null {
       if (!data || data.type !== 'draft' || !data.owner || !data.draft) return;
       if (userState.contractId !== data.owner) return;
       if (inFlightMutations > 0) return;
-      applyDraftPayload(data.owner, data.draft, { broadcast: false });
+      applyDraftPayload(data.owner, data.draft, { broadcast: false, preservePendingMeta: true });
     });
   } catch {
     draftChannel = null;
@@ -176,7 +177,7 @@ function cancelPendingMetaPatch() {
 export function applyDraftPayload(
   owner: string,
   payload: MixtapeDraftPayload,
-  options: { broadcast?: boolean; preservePendingMeta?: boolean } = {}
+  options: { broadcast?: boolean; preservePendingMeta?: boolean; preserveBrowsing?: boolean } = {}
 ) {
   if (userState.contractId !== owner) return;
   const hadContent = hasLocalDraftContent();
@@ -189,6 +190,7 @@ export function applyDraftPayload(
   mixtapeDraftState.tracks = dedupeTracks(payload.tracks);
   mixtapeDraftState.updatedAt = payload.updatedAt;
   if (
+    !options.preserveBrowsing &&
     hadContent &&
     !mixtapeDraftState.title.trim() &&
     !mixtapeDraftState.description.trim() &&
@@ -222,7 +224,7 @@ export function resetMixtapeDraftState() {
  * Hydrate the signed-in user's server-backed mixtape cart (GET /mixtapes/draft).
  * Safe to call repeatedly: dedupes in-flight loads and clears state on sign-out.
  */
-export async function loadMixtapeDraft(options: { force?: boolean } = {}): Promise<void> {
+export async function loadMixtapeDraft(options: { force?: boolean; preserveBrowsing?: boolean } = {}): Promise<void> {
   const owner = userState.contractId;
   if (!owner) {
     if (draftOwner !== null || hasLocalDraftContent()) resetMixtapeDraftState();
@@ -240,7 +242,11 @@ export async function loadMixtapeDraft(options: { force?: boolean } = {}): Promi
   const request = fetchMixtapeDraft()
     .then((payload) => {
       if (!loadGate.isCurrent(run) || userState.contractId !== owner || inFlightMutations > 0) return;
-      applyDraftPayload(owner, payload, { broadcast: false, preservePendingMeta: true });
+      applyDraftPayload(owner, payload, {
+        broadcast: false,
+        preservePendingMeta: true,
+        preserveBrowsing: options.preserveBrowsing,
+      });
     })
     .catch((error) => {
       if (!loadGate.isCurrent(run) || userState.contractId !== owner) return;
@@ -277,6 +283,7 @@ function enqueueCartMutation(
   inFlightMutations += 1;
   // Invalidate any in-flight GET so it cannot clobber this mutation.
   loadGate.reset();
+  let shouldReconcile = false;
   const next = mutationChain
     .catch(() => {})
     .then(async () => {
@@ -294,12 +301,18 @@ function enqueueCartMutation(
           return;
         }
         onError?.(error);
-        // Reconcile back to server truth on failure once queue drains.
-        if (inFlightMutations === 1) void loadMixtapeDraft({ force: true });
+        shouldReconcile = true;
       }
     })
     .finally(() => {
       inFlightMutations = Math.max(0, inFlightMutations - 1);
+      if (inFlightMutations === 0) {
+        if (shouldReconcile && userState.contractId === owner) {
+          void loadMixtapeDraft({ force: true, preserveBrowsing: true });
+        } else if (userState.contractId && !draftLoaded) {
+          void loadMixtapeDraft();
+        }
+      }
     });
   mutationChain = next;
   return next;
@@ -361,6 +374,7 @@ export function flushPendingPersist() {
 }
 
 if (typeof window !== 'undefined') {
+  removeItem('smol:mixtape-draft');
   getDraftChannel();
   // Another tab parked an edit for an account this tab has no slot for: adopt it.
   window.addEventListener('storage', (event) => {

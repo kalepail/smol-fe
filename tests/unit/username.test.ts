@@ -20,6 +20,12 @@ import {
   toOwnedMixtape,
 } from '../../src/services/api/mixtapes.ts';
 import { toMixtapeDraftPayload } from '../../src/services/api/mixtapeDraft.ts';
+import {
+  addTrackToArray,
+  dedupeTracks,
+  normalizeTrack,
+  parseTracks,
+} from '../../src/stores/mixtape/operations.ts';
 import { toMixtapeTrack, toTrack } from '../../src/utils/track.ts';
 
 test('parseUsername accepts valid handles, preserves case, trims outer ASCII spaces, and normalizes NFKC', () => {
@@ -449,6 +455,14 @@ test('mixtape adapters map creatorName while preserving creator address and draf
   assert.equal(draft.tracks[0].creatorAddress, ownerAddress);
   assert.equal(draft.tracks[1].creator, 'CFIXTU…0001');
   assert.equal(draft.tracks[1].creatorAddress, ownerAddress);
+
+  // Store track normalizers & edit-slot parser must preserve creatorAddress for live username updates
+  assert.equal(normalizeTrack(draft.tracks[0]).creatorAddress, ownerAddress);
+  assert.equal(dedupeTracks(draft.tracks)[0].creatorAddress, ownerAddress);
+  assert.equal(addTrackToArray([], draft.tracks[0]).tracks[0].creatorAddress, ownerAddress);
+  assert.equal(parseTracks(draft.tracks)[0].creatorAddress, ownerAddress);
+  assert.equal('creatorAddress' in normalizeTrack({ ...draft.tracks[0], creatorAddress: '' }), false);
+  assert.equal('creatorAddress' in parseTracks([{ ...draft.tracks[0], creatorAddress: '' }])[0], false);
 
   // Canonical Username takes precedence over stale Creator in toTrack / toMixtapeTrack
   const track = toTrack({

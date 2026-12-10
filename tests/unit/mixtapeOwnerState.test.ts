@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addTrackToArray,
+  dedupeTracks,
   draftPayloadKey,
   isEditSessionDirty,
+  normalizeTrack,
+  parseTracks,
   type MergeSourceSnapshot,
   type MixtapeEditSession,
 } from '../../src/stores/mixtape/operations.ts';
@@ -151,4 +155,30 @@ test('25d pass 3 P1-3/P2-1: create payload key ignores whitespace-only edits, no
   assert.notEqual(draftPayloadKey({ ...base, title: 'Pending Mix 2' }), key);
   assert.notEqual(draftPayloadKey({ ...base, tracks: [t('b'), t('a')] }), key, 'order matters');
   assert.notEqual(draftPayloadKey({ ...base, tracks: [t('a'), t('b'), t('c')] }), key, 'another tab added a song');
+});
+
+test('track normalizers and persisted edit slots preserve creatorAddress', () => {
+  const creatorAddress = 'CCREATOR000000000000000000000000000000000000000000000001';
+  const track = {
+    id: 'song-1',
+    title: 'Song 1',
+    coverUrl: null,
+    creator: 'synth_wave',
+    creatorAddress,
+    public: 1,
+  };
+
+  assert.equal(normalizeTrack(track).creatorAddress, creatorAddress);
+  assert.equal(dedupeTracks([track, track])[0].creatorAddress, creatorAddress);
+  const added = addTrackToArray([], track);
+  assert.equal(added.result, 'added');
+  assert.equal(added.tracks[0].creatorAddress, creatorAddress);
+  assert.equal(parseTracks([track])[0].creatorAddress, creatorAddress);
+
+  withMockLocalStorage({}, () => {
+    const edit = session('CA', 'm-addr', { tracks: [track] }) as MixtapeEditSession;
+    persistEditSlot('CA', edit);
+    const loaded = loadEditSlotsFromStorage();
+    assert.equal(loaded.CA?.tracks[0]?.creatorAddress, creatorAddress);
+  });
 });

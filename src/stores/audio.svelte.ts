@@ -636,7 +636,7 @@ export function setTrackPublic(smolId: string, isPublic: 0 | 1 | undefined) {
   }
 }
 
-export function updateArtistName(address: string, username: string | null) {
+function updateArtistName(address: string, username: string | null) {
   if (!address) return;
   const nextArtist = username?.trim() || shortenAddress(address);
   let currentChanged = false;

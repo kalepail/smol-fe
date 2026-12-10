@@ -25,10 +25,6 @@ export function getSessionGeneration(): number {
   return sessionGeneration;
 }
 
-export function getProfileRevision(): number {
-  return profileRevision;
-}
-
 /**
  * The identity a wallet action (transfer, swap, batch buy, mint) was started
  * for. Captured synchronously when the user submits; the action must abort if
@@ -62,14 +58,20 @@ function normalizeUsername(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+export type UsernameStatus = 'loading' | 'loaded' | 'error';
+
+const initialSsrSession = readSsrSession();
+
 export const userState = $state<{
   contractId: string | null;
   keyId: string | null;
   username: string | null;
+  usernameStatus: UsernameStatus;
   walletConnected: boolean;
 }>({
-  ...readSsrSession(),
+  ...initialSsrSession,
   username: null,
+  usernameStatus: initialSsrSession.contractId ? 'loading' : 'loaded',
   walletConnected: false,
 });
 
@@ -87,6 +89,7 @@ function reconcileSession(
         return false;
       }
       const next = normalizeUsername(username);
+      userState.usernameStatus = 'loaded';
       if (userState.username !== next) {
         profileRevision++;
         userState.username = next;
@@ -96,7 +99,7 @@ function reconcileSession(
     return false;
   }
   if (options?.profileOnly) return false;
-  if (contractId && keyId) setUserAuth(contractId, keyId, username ?? null);
+  if (contractId && keyId) setUserAuth(contractId, keyId, username);
   else clearUserAuth();
   return true;
 }
@@ -133,11 +136,25 @@ export function refreshSessionFromServer(
 
   const generation = sessionGeneration;
   const reqProfileRev = profileRevision;
+  if (userState.contractId && userState.usernameStatus === 'error') {
+    userState.usernameStatus = 'loading';
+  }
+  const markUsernameLoadError = () => {
+    if (generation === sessionGeneration && userState.contractId && userState.usernameStatus === 'loading') {
+      userState.usernameStatus = 'error';
+    }
+  };
   const promise = Promise.resolve().then(async () => {
     const response = await fetchImpl(`${apiUrl}/session`, { credentials: 'include' });
-    if (response.status !== 200) return false;
+    if (response.status !== 200) {
+      markUsernameLoadError();
+      return false;
+    }
     const session = await response.json();
-    if (!session || generation !== sessionGeneration || epoch !== readAuthEpochCookie()) return false;
+    if (!session || generation !== sessionGeneration || epoch !== readAuthEpochCookie()) {
+      if (!session) markUsernameLoadError();
+      return false;
+    }
 
     const { authenticated, contractId, keyId, username } = session;
     if (authenticated === true && typeof contractId === 'string' && contractId && typeof keyId === 'string' && keyId) {
@@ -149,8 +166,12 @@ export function refreshSessionFromServer(
     if (authenticated === false && contractId === null && keyId === null) {
       return reconcileSession(EMPTY_SESSION, undefined, { profileOnly });
     }
+    markUsernameLoadError();
     return false;
-  }).catch(() => false).finally(() => {
+  }).catch(() => {
+    markUsernameLoadError();
+    return false;
+  }).finally(() => {
     if (pendingRefresh?.promise === promise) pendingRefresh = null;
   });
 
@@ -162,12 +183,13 @@ export function isAuthenticated(): boolean {
   return userState.contractId !== null && userState.keyId !== null;
 }
 
-export function setUserAuth(contractId: string | null, keyId: string | null, username: string | null = null) {
+export function setUserAuth(contractId: string | null, keyId: string | null, username?: string | null) {
   sessionGeneration++;
   profileRevision++;
   userState.contractId = contractId;
   userState.keyId = keyId;
   userState.username = contractId && keyId ? normalizeUsername(username) : null;
+  userState.usernameStatus = contractId && keyId ? (username !== undefined ? 'loaded' : 'loading') : 'loaded';
   userState.walletConnected = false;
   if (typeof document !== 'undefined') {
     const { dataset } = document.documentElement;
@@ -181,6 +203,7 @@ export function setUserUsername(username: string | null) {
   if (!userState.contractId || !userState.keyId) return;
   profileRevision++;
   userState.username = normalizeUsername(username);
+  userState.usernameStatus = 'loaded';
 }
 
 export function clearUserAuth() {
