@@ -18,6 +18,7 @@ export async function searchSmols(params: {
   query: string;
   limit?: number;
   instrumental?: boolean;
+  signal?: AbortSignal;
 }): Promise<SearchResponse> {
   const endpoint = buildSearchUrl('/search', {
     q: params.query,
@@ -26,6 +27,7 @@ export async function searchSmols(params: {
   });
   const response = await fetchWithTimeout(endpoint, {
     credentials: 'include',
+    signal: params.signal,
   });
 
   await throwIfNotOk(response, endpoint);
