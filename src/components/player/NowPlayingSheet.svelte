@@ -10,6 +10,7 @@
     setUpNextOpen,
     setVolume,
     startRadio,
+    stopRadio,
     toggle,
     toggleMute,
   } from '../../stores/audio.svelte';
@@ -202,20 +203,29 @@
         />
       </div>
 
-      <!-- Radio provenance eyebrow -->
+      <!-- Playback context eyebrow -->
       {#if isRadio && player.radio}
         <div class="text-center" data-now-playing-radio-eyebrow>
-          <div class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+          <div class="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent ring-1 ring-inset ring-accent/35">
             <Icon name="radio" size={12} />
-            <span>Playing from</span>
+            <span>Radio station</span>
           </div>
           <a
             href={`/${player.radio.seed.id}`}
             onclick={onClose}
-            class="focus-ring mt-0.5 block truncate text-sm font-medium text-ink-1 hover:underline"
+            class="focus-ring mt-1 block truncate text-sm font-medium text-ink-1 hover:underline"
           >
-            {player.radio.seed.title} Radio
+            Based on {player.radio.seed.title}
           </a>
+        </div>
+      {:else if player.queueLabel}
+        <div class="text-center">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+            Playing from
+          </div>
+          <div class="mt-0.5 truncate text-sm font-medium text-ink-2">
+            {player.queueLabel}
+          </div>
         </div>
       {/if}
 
@@ -373,23 +383,41 @@
 
       <!-- Secondary actions -->
       <div class="flex flex-wrap items-center justify-center gap-1.5">
-        {#if !isPrivateTrack}
+        {#if isRadio}
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-pressed={true}
+            class="min-h-11 rounded-full !bg-accent/15 px-3.5 !text-accent !ring-accent/45 hover:!bg-accent/22"
+            onclick={() => {
+              onClose();
+              setUpNextOpen(true);
+            }}
+          >
+            <Icon name="radio" size={16} />
+            <span>Radio on</span>
+            <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-accent"></span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 rounded-full text-ink-2 hover:text-ink-1"
+            onclick={stopRadio}
+          >
+            <span>Stop radio</span>
+          </Button>
+        {:else if !isPrivateTrack}
           <Button
             variant="secondary"
             size="sm"
             class="min-h-11 rounded-full px-3.5"
             onclick={() => {
               if (!track) return;
-              if (isCurrentSeedRadio) {
-                onClose();
-                setUpNextOpen(true);
-              } else {
-                startRadio(track);
-              }
+              startRadio(track);
             }}
           >
             <Icon name="radio" size={16} />
-            <span>{isCurrentSeedRadio ? 'Radio active' : 'Radio'}</span>
+            <span>Start Radio</span>
           </Button>
         {/if}
 

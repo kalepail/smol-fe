@@ -6,6 +6,7 @@ import {
   mintRadioSessionSeed,
   startSongRadio,
 } from '../services/api/radio';
+import { dismissToastsByTag, toast } from './toast.svelte';
 import {
   appendUniqueRadioTracks,
   collectRadioMixtapeTracks,
@@ -36,6 +37,7 @@ const state = $state({
   track: null as Track | null,
   queue: [] as Track[],
   queueId: undefined as string | undefined,
+  queueLabel: undefined as string | undefined,
   index: -1,
   status: 'idle' as Status,
   buffering: false,
@@ -583,6 +585,7 @@ export function playQueue(tracks: readonly Track[], start: number, options: Queu
   state.queue = tracks.map((track) => ({ ...track }));
   queueOptions = { ...options };
   state.queueId = options.id;
+  state.queueLabel = options.album;
   select(start);
 }
 
@@ -744,10 +747,12 @@ function maybePrefetchRadio() {
 
 export function setUpNextOpen(open: boolean) {
   state.upNextOpen = open;
+  if (open) dismissToastsByTag('radio-status');
 }
 
 export function toggleUpNext() {
   state.upNextOpen = !state.upNextOpen;
+  if (state.upNextOpen) dismissToastsByTag('radio-status');
 }
 
 export function startRadio(seedTrack: Track, options: { openUpNext?: boolean } = {}) {
@@ -775,6 +780,7 @@ export function startRadio(seedTrack: Track, options: { openUpNext?: boolean } =
 
   queueOptions = {};
   state.queueId = undefined;
+  state.queueLabel = undefined;
   state.endedSingleTrack = false;
   state.mode = 'radio';
   state.radio = {
@@ -794,6 +800,16 @@ export function startRadio(seedTrack: Track, options: { openUpNext?: boolean } =
   };
   if (options.openUpNext) {
     state.upNextOpen = true;
+    dismissToastsByTag('radio-status');
+  } else if (!state.upNextOpen) {
+    toast.info('Radio on', {
+      tag: 'radio-status',
+      duration: 3000,
+      actionLabel: 'Up Next',
+      onAction: () => {
+        setUpNextOpen(true);
+      },
+    });
   }
 
   if (isCurrentSeed && state.track) {
@@ -858,8 +874,11 @@ export function stopRadio() {
     state.queue = [];
     state.index = -1;
   }
+  state.queueId = undefined;
+  state.queueLabel = undefined;
   state.upNextOpen = false;
   publishMetadata();
+  toast.info('Radio stopped', { tag: 'radio-status', duration: 2500 });
 }
 
 export function jumpToQueueIndex(index: number) {

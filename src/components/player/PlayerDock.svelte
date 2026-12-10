@@ -19,6 +19,7 @@
   import IconButton from '../ui/IconButton.svelte';
   import LikeButton from '../ui/LikeButton.svelte';
   import Loader from '../ui/Loader.svelte';
+  import { dismissToastsByTag } from '../../stores/toast.svelte';
   import { formatTime } from '../../utils/time';
 
   let element: HTMLAudioElement;
@@ -26,6 +27,7 @@
   let openWithLyrics = $state(false);
 
   function openSheet(withLyrics = false) {
+    dismissToastsByTag('radio-status');
     openWithLyrics = withLyrics;
     sheetOpen = true;
   }
@@ -82,7 +84,12 @@
   <section
     id="audio-player"
     aria-label="Audio player"
-    class="@container fixed left-[max(0.5rem,env(safe-area-inset-left,0px))] right-[max(0.5rem,env(safe-area-inset-right,0px))] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom,0px)+8px)] z-30 overflow-hidden rounded-[var(--radius-control)] bg-surface-2/92 ring-1 ring-inset ring-line-strong backdrop-blur-xl lg:left-0 lg:right-0 lg:bottom-0 lg:rounded-none lg:border-t lg:border-line lg:ring-0 lg:bg-surface-2/95"
+    data-radio-active={isRadio ? 'true' : 'false'}
+    class={`@container fixed left-[max(0.5rem,env(safe-area-inset-left,0px))] right-[max(0.5rem,env(safe-area-inset-right,0px))] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom,0px)+8px)] z-30 overflow-hidden rounded-[var(--radius-control)] bg-surface-2/92 ring-1 ring-inset backdrop-blur-xl transition-colors lg:left-0 lg:right-0 lg:bottom-0 lg:rounded-none lg:border-t lg:ring-0 lg:bg-surface-2/95 ${
+      isRadio
+        ? 'ring-accent/40 lg:border-t-accent/55'
+        : 'ring-line-strong lg:border-t-line'
+    }`}
   >
     <div class="mx-auto flex h-16 max-w-[var(--content-max)] items-center gap-2 px-2.5 lg:grid lg:h-[72px] lg:grid-cols-[minmax(160px,1fr)_minmax(180px,1.25fr)_minmax(max-content,1fr)] lg:gap-4 lg:pl-[max(2rem,env(safe-area-inset-left,0px))] lg:pr-[max(2rem,env(safe-area-inset-right,0px))]">
       <!-- Track info: tapping opens NowPlayingSheet on mobile; title links directly on desktop -->
@@ -98,9 +105,15 @@
             <div class="truncate text-[15px] font-medium leading-tight text-ink-1">
               {track.title}
             </div>
-            <div class="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-2">
+            <div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
               {#if isRadio}
-                <Icon name="radio" size={12} class="shrink-0 text-ink-3" />
+                <span
+                  data-dock-radio-pill
+                  class="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent ring-1 ring-inset ring-accent/35"
+                >
+                  <Icon name="radio" size={10} class="shrink-0" />
+                  <span>Radio</span>
+                </span>
               {/if}
               <span class="truncate">
                 {failed ? player.message : player.status === 'loading' ? 'Loading audio…' : player.buffering ? 'Buffering…' : track.artist || 'SMOL'}
@@ -119,11 +132,14 @@
             </span>
             {#if isRadio && player.radio}
               <span
-                class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-ink-2"
+                class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-2"
                 data-dock-radio-caption
               >
-                <Icon name="radio" size={12} class="shrink-0 text-ink-3" />
-                <span class="truncate">Radio · Based on {player.radio.seed.title}</span>
+                <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent ring-1 ring-inset ring-accent/35">
+                  <Icon name="radio" size={10} class="shrink-0" />
+                  <span>Radio</span>
+                </span>
+                <span class="truncate">Based on {player.radio.seed.title}</span>
               </span>
             {:else}
               <span class="block truncate text-xs text-ink-2">
@@ -259,15 +275,31 @@
             />
           {/if}
         </div>
-        {#if canStartTrackRadio}
+        {#if canStartTrackRadio || isRadio}
           <div class="hidden @[740px]:inline-flex">
             <IconButton
-              label={isRadio && player.radio?.seed.id === track.smolId ? 'Radio active, open Up Next' : 'Start Radio from this song'}
-              pressed={isRadio && player.radio?.seed.id === track.smolId}
-              class={isRadio ? 'text-ink-1' : ''}
-              onclick={() => startRadio(track)}
+              label={isRadio ? 'Radio active, open Up Next' : 'Start Radio from this song'}
+              pressed={isRadio}
+              class={isRadio ? '!bg-accent/15 !text-accent ring-1 ring-inset ring-accent/40 hover:!bg-accent/22' : ''}
+              onclick={() => {
+                if (isRadio) {
+                  toggleUpNext();
+                } else {
+                  startRadio(track);
+                }
+              }}
             >
-              <Icon name="radio" size={18} />
+              <Icon
+                name="radio"
+                size={18}
+                class={player.radio?.loading ? 'motion-safe:animate-pulse' : ''}
+              />
+              {#if isRadio}
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute bottom-1.5 size-1 rounded-full bg-accent"
+                ></span>
+              {/if}
             </IconButton>
           </div>
         {/if}

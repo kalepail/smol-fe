@@ -119,11 +119,11 @@
   <div class="flex flex-col gap-5 pb-4" data-up-next-body>
     {#if isRadio && radio}
       <!-- Station provenance card -->
-      <div class="rounded-[var(--radius-control)] bg-surface-1 p-3.5 ring-1 ring-inset ring-line">
+      <div class="rounded-[var(--radius-control)] bg-accent/[0.06] p-3.5 ring-1 ring-inset ring-accent/35">
         <div class="flex items-center gap-3">
-          <CoverArt src={radio.seed.coverUrl} alt="" scale={2} class="size-11 shrink-0" />
+          <CoverArt src={radio.seed.coverUrl} alt="" scale={4} class="size-11 shrink-0" />
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-3">
+            <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
               <Icon name="radio" size={12} />
               <span>Radio station</span>
             </div>
@@ -164,13 +164,36 @@
           </Button>
         </div>
       </div>
+    {:else if currentTrack}
+      <!-- Standard queue context card (contrasts clearly with Radio mode) -->
+      <div class="flex items-center justify-between gap-3 rounded-[var(--radius-control)] bg-surface-1 px-3.5 py-3 ring-1 ring-inset ring-line">
+        <div class="min-w-0">
+          <div class="text-[11px] font-semibold uppercase tracking-wide text-ink-3">
+            Queue
+          </div>
+          <div class="mt-0.5 truncate text-xs text-ink-2">
+            {player.queueLabel ? `Playing from ${player.queueLabel}` : 'Playing list in order'}
+          </div>
+        </div>
+        {#if currentTrack.public !== 0}
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => startRadio(currentTrack)}
+            class="min-h-9 shrink-0 rounded-full !px-3"
+          >
+            <Icon name="radio" size={14} />
+            <span>Start Radio</span>
+          </Button>
+        {/if}
+      </div>
     {/if}
 
     {#if currentTrack}
       <div>
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Now playing</h3>
         <div class="flex items-center gap-3 rounded-[var(--radius-control)] bg-surface-1 px-2.5 py-2 ring-1 ring-inset ring-accent/35">
-          <CoverArt src={currentTrack.coverUrl} alt="" scale={2} class="size-10 shrink-0" />
+          <CoverArt src={currentTrack.coverUrl} alt="" scale={4} class="size-10 shrink-0" />
           <div class="min-w-0 flex-1">
             <div class="truncate text-sm font-medium text-accent">{currentTrack.title}</div>
             <div class="truncate text-xs text-ink-2">{currentTrack.artist || 'SMOL'}</div>
@@ -214,7 +237,7 @@
                 onclick={() => jumpToQueueIndex(queueIndex)}
                 class="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded text-left"
               >
-                <CoverArt src={item.coverUrl} alt="" scale={2} class="size-10 shrink-0" />
+                <CoverArt src={item.coverUrl} alt="" scale={4} class="size-10 shrink-0" />
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-sm font-medium text-ink-1">{item.title}</div>
                   <div class="truncate text-xs text-ink-2">{item.artist || 'SMOL'}</div>
@@ -261,7 +284,15 @@
     class="fixed right-0 top-[var(--topbar-h)] bottom-[72px] z-30 flex w-[380px] max-w-[92vw] flex-col border-l border-line-strong bg-surface-2/98 text-ink-1 shadow-2xl backdrop-blur-xl"
   >
     <div class="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
-      <h2 class="text-base font-semibold text-ink-1">{isRadio ? 'Radio · Up Next' : 'Up Next'}</h2>
+      <h2 class="flex items-center gap-2 text-base font-semibold text-ink-1">
+        {#if isRadio}
+          <span class="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent ring-1 ring-inset ring-accent/35">
+            <Icon name="radio" size={11} />
+            <span>Radio</span>
+          </span>
+        {/if}
+        <span>Up Next</span>
+      </h2>
       <IconButton label="Close Up Next" onclick={onClose}>
         <Icon name="x" size={18} />
       </IconButton>

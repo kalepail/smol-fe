@@ -522,12 +522,12 @@
               onclick={handleStartRadio}
               class={`rounded-full !gap-1.5 !px-3 min-[375px]:!gap-2 min-[375px]:!px-3.5 lg:!px-5 ${
                 isSeedRadioActive
-                  ? '!bg-surface-3 !text-ink-1 !ring-ink-2/40'
+                  ? '!bg-accent/15 !text-accent !ring-accent/45 hover:!bg-accent/22'
                   : ''
               }`}
             >
               {#if isSeedRadioLoading}
-                <Loader classNames="size-4" textColor="text-ink-1" />
+                <Loader classNames="size-4" textColor="text-accent" />
               {:else}
                 <Icon
                   name="radio"
@@ -536,6 +536,9 @@
                 />
               {/if}
               <span>Radio</span>
+              {#if isSeedRadioActive}
+                <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-accent"></span>
+              {/if}
             </Button>
           {/if}
 
