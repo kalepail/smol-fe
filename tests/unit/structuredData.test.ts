@@ -97,9 +97,9 @@ test('buildMixtapeJsonLd emits MusicPlaylist with public tracks only', () => {
     description: '',
     imageUrl: 'https://api.smol.xyz/image/cover.png?scale=16',
     tracks: [
-      { id: 'track1', title: 'First Song', public: 1 },
-      { id: 'track2', title: 'Private Song', public: 0 },
-      { id: 'track3', title: 'Second Song', public: 1 },
+      { Id: 'track1', Title: 'First Song', Public: 1 },
+      { Id: 'track2', Title: 'Private Song', Public: 0 },
+      { Id: 'track3', Title: 'Second Song', Public: 1 },
     ],
   });
 
