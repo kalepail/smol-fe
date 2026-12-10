@@ -1,7 +1,19 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { navigate } from 'astro:transitions/client';
-  import { next, player, previous, seek, setTrackLiked, setVolume, toggle, toggleMute } from '../../stores/audio.svelte';
+  import {
+    next,
+    player,
+    previous,
+    seek,
+    setTrackLiked,
+    setUpNextOpen,
+    setVolume,
+    startRadio,
+    stopRadio,
+    toggle,
+    toggleMute,
+  } from '../../stores/audio.svelte';
   import { userState } from '../../stores/user.svelte';
   import { mixtapeTrackIds, toggleDraftTrack } from '../../stores/mixtape.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -42,8 +54,11 @@
   const playing = $derived(player.status === 'playing');
   const failed = $derived(player.status === 'error');
   const hasQueueNav = $derived(player.queue.length > 1);
+  const isRadio = $derived(player.mode === 'radio' && Boolean(player.radio));
+  const hasUpNext = $derived(isRadio || player.queue.length > 1);
   const isInMixtape = $derived(Boolean(track && mixtapeTrackIds.current.has(track.smolId)));
   const isPrivateTrack = $derived(track?.public === 0);
+  const isCurrentSeedRadio = $derived(Boolean(track && isRadio && player.radio?.seed.id === track.smolId));
   const lyricBlocks = $derived(lyricsText ? parseLyricBlocks(lyricsText) : []);
   const mutedOrZero = $derived(player.muted || player.volume <= 0);
   const volumePercent = $derived(mutedOrZero ? 0 : Math.round(player.volume * 100));
@@ -187,6 +202,32 @@
           class="h-full w-full scale-110 object-cover blur-3xl"
         />
       </div>
+
+      <!-- Playback context eyebrow -->
+      {#if isRadio && player.radio}
+        <div class="text-center" data-now-playing-radio-eyebrow>
+          <div class="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent ring-1 ring-inset ring-accent/35">
+            <Icon name="radio" size={12} />
+            <span>Radio station</span>
+          </div>
+          <a
+            href={`/${player.radio.seed.id}`}
+            onclick={onClose}
+            class="focus-ring mt-1 block truncate text-sm font-medium text-ink-1 hover:underline"
+          >
+            Based on {player.radio.seed.title}
+          </a>
+        </div>
+      {:else if player.queueLabel}
+        <div class="text-center">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+            Playing from
+          </div>
+          <div class="mt-0.5 truncate text-sm font-medium text-ink-2">
+            {player.queueLabel}
+          </div>
+        </div>
+      {/if}
 
       <!-- Large cover art -->
       <div class="mx-auto w-full max-w-[340px]">
@@ -342,6 +383,59 @@
 
       <!-- Secondary actions -->
       <div class="flex flex-wrap items-center justify-center gap-1.5">
+        {#if isRadio}
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-pressed={true}
+            class="min-h-11 rounded-full !bg-accent/15 px-3.5 !text-accent !ring-accent/45 hover:!bg-accent/22"
+            onclick={() => {
+              onClose();
+              setUpNextOpen(true);
+            }}
+          >
+            <Icon name="radio" size={16} />
+            <span>Radio on</span>
+            <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-accent"></span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 rounded-full text-ink-2 hover:text-ink-1"
+            onclick={stopRadio}
+          >
+            <span>Stop radio</span>
+          </Button>
+        {:else if !isPrivateTrack}
+          <Button
+            variant="secondary"
+            size="sm"
+            class="min-h-11 rounded-full px-3.5"
+            onclick={() => {
+              if (!track) return;
+              startRadio(track);
+            }}
+          >
+            <Icon name="radio" size={16} />
+            <span>Start Radio</span>
+          </Button>
+        {/if}
+
+        {#if hasUpNext}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11"
+            onclick={() => {
+              onClose();
+              setUpNextOpen(true);
+            }}
+          >
+            <Icon name="queue" size={16} />
+            <span>Up Next</span>
+          </Button>
+        {/if}
+
         <Button variant="ghost" size="sm" class="min-h-11" onclick={toggleLyrics}>
           <Icon name="lyrics" size={16} />
           <span>{lyricsExpanded ? 'Hide lyrics' : 'Lyrics'}</span>

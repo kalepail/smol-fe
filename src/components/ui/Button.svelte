@@ -12,6 +12,8 @@
     fullWidth?: boolean;
     class?: string;
     title?: string;
+    'aria-label'?: string;
+    'aria-pressed'?: boolean;
     onclick?: (event: MouseEvent) => void;
     children: Snippet;
   }
@@ -26,6 +28,8 @@
     fullWidth = false,
     class: className = '',
     title,
+    'aria-label': ariaLabel,
+    'aria-pressed': ariaPressed,
     onclick,
     children,
   }: Props = $props();
@@ -48,13 +52,15 @@
 </script>
 
 {#if href}
-  <a {href} {title} class={classes} {onclick}>
+  <a {href} {title} aria-label={ariaLabel} class={classes} {onclick}>
     {@render children()}
   </a>
 {:else}
   <button
     {type}
     {title}
+    aria-label={ariaLabel}
+    aria-pressed={ariaPressed}
     class={classes}
     disabled={disabled || loading}
     {onclick}

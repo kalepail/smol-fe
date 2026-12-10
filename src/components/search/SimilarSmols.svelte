@@ -1,8 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { playSmolQueue, setTrackLiked } from '../../stores/audio.svelte';
+  import { player, playSmolQueue, setTrackLiked, startRadio } from '../../stores/audio.svelte';
   import SmolCard from '../smol/SmolCard.svelte';
-  import type { SearchResult } from '../../types/domain';
+  import Button from '../ui/Button.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import type { SearchResult, Smol } from '../../types/domain';
+  import { toTrack } from '../../utils/track';
   import { searchSimilarSmols } from '../../services/api/search';
   import { fetchLikedSmols } from '../../services/api/smols';
   import { ApiError } from '../../services/api/fetch';
@@ -11,9 +14,13 @@
 
   interface Props {
     id: string;
+    seedSmol?: Smol | null;
   }
 
-  let { id }: Props = $props();
+  let { id, seedSmol = null }: Props = $props();
+
+  const seedTrack = $derived(seedSmol ? toTrack(seedSmol) : null);
+  const isSeedRadioActive = $derived(Boolean(id && player.mode === 'radio' && player.radio?.seed.id === id));
 
   let results = $state<SearchResult[]>([]);
   let loading = $state(false);
@@ -116,7 +123,21 @@
 
 {#if visible}
   <section class="app-container border-t border-line py-8">
-    <h2 class="mb-4 text-xl font-semibold text-ink-1">More like this</h2>
+    <div class="mb-4 flex items-center justify-between gap-3">
+      <h2 class="text-xl font-semibold text-ink-1">More like this</h2>
+      {#if seedTrack}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!player.ready}
+          onclick={() => startRadio(seedTrack)}
+          class="min-h-11 shrink-0 rounded-full px-3 text-ink-2 hover:text-ink-1"
+        >
+          <Icon name="radio" size={16} />
+          <span>{isSeedRadioActive ? 'Radio active' : 'Start radio'}</span>
+        </Button>
+      {/if}
+    </div>
 
     {#if loading}
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-6" aria-hidden="true">

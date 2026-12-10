@@ -748,6 +748,30 @@ createServer(async (req, res) => {
     data = { ...decorateMixtape(mixtape), Smols: Smols.map(decorateSmol) };
   } else if (path === '/search' && req.method === 'GET') {
     data = { results: tracks.slice(0, 4).map((t, i) => ({ ...decorateSmol(t), score: 1 - i * 0.1 })) };
+  } else if (req.method === 'POST' && /^\/radio\/[^/]+(?:\/next)?$/.test(path)) {
+    const isNext = path.endsWith('/next');
+    const seedId = decodeURIComponent(
+      isNext ? path.slice('/radio/'.length, -'/next'.length) : path.slice('/radio/'.length)
+    );
+    const playable = tracks.filter((t) => t.Song_1 && t.Id !== seedId).map(decorateSmol);
+    const seedRow = tracks.find((t) => t.Id === seedId) ?? tracks[0];
+    if (isNext) {
+      data = {
+        seed: decorateSmol(seedRow),
+        tracks: playable.slice(3, 6),
+        cursor: null,
+        source: 'vector',
+        exhausted: true,
+      };
+    } else {
+      data = {
+        seed: decorateSmol(seedRow),
+        tracks: playable.slice(0, 3),
+        cursor: 'fixture-radio-cursor-1',
+        source: 'vector',
+        exhausted: false,
+      };
+    }
   } else if (req.method === 'GET' && /^\/search\/[^/]+\/similar$/.test(path) && routes.has(path)) {
     const base = routes.get(path);
     data = { results: base.results.map(decorateSmol) };

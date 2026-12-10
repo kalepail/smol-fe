@@ -2,6 +2,22 @@ import type { Smol } from '../types/domain';
 import { shortenAddress } from '../utils/address';
 import { toTrack, trackKey, type Track } from '../utils/track';
 import {
+  fetchNextRadioBatch,
+  mintRadioSessionSeed,
+  startSongRadio,
+} from '../services/api/radio';
+import { dismissToastsByTag, toast } from './toast.svelte';
+import {
+  appendUniqueRadioTracks,
+  collectRadioMixtapeTracks,
+  isTrackAccepted,
+  parsePersistedRadioSnapshot,
+  RADIO_REFILL_THRESHOLD,
+  RADIO_SESSION_STORAGE_KEY,
+  type PersistedRadioSnapshot,
+  type RadioStationState,
+} from '../utils/radioSession';
+import {
   DEFAULT_VOLUME_PREFS,
   VOLUME_STORAGE_KEY,
   isVolumeLocked,
@@ -21,6 +37,7 @@ const state = $state({
   track: null as Track | null,
   queue: [] as Track[],
   queueId: undefined as string | undefined,
+  queueLabel: undefined as string | undefined,
   index: -1,
   status: 'idle' as Status,
   buffering: false,
@@ -28,6 +45,10 @@ const state = $state({
   duration: 0,
   seekable: false,
   message: '',
+  mode: 'queue' as 'queue' | 'radio',
+  endedSingleTrack: false,
+  radio: null as RadioStationState | null,
+  upNextOpen: false,
   volume: DEFAULT_VOLUME_PREFS.volume,
   muted: DEFAULT_VOLUME_PREFS.muted,
   lastNonZeroVolume: DEFAULT_VOLUME_PREFS.lastNonZeroVolume,
@@ -45,6 +66,13 @@ let playRequest = 0;
 let fallbackUsed = false;
 let resumePosition: number | undefined;
 let stallTimer: ReturnType<typeof setTimeout> | undefined;
+let radioGeneration = 0;
+let radioAbort: AbortController | undefined;
+let inflightRefillCursor: string | null = null;
+let pendingAdvanceAfterRefill = false;
+const acceptedRadioIds = new Set<string>();
+const likedRadioIds = new Set<string>();
+const skippedRadioIds = new Set<string>();
 const STALL_TIMEOUT = 12_000;
 const PLAY_BEACON_MS = 4_000;
 let playSessionMusicId: string | null = null;
@@ -138,6 +166,9 @@ function syncTime() {
   state.duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
   state.currentTime = Number.isFinite(audio.currentTime) ? Math.max(0, audio.currentTime) : 0;
   state.seekable = state.duration > 0 && audio.seekable.length > 0;
+  if (state.mode === 'radio' && state.track && isTrackAccepted(state.currentTime, state.duration, state.track.liked)) {
+    acceptedRadioIds.add(state.track.smolId);
+  }
 }
 
 function syncPosition() {
@@ -159,10 +190,14 @@ function syncPosition() {
 function publishMetadata() {
   if (!media || typeof MediaMetadata === 'undefined') return;
   const track = state.track;
+  const album =
+    state.mode === 'radio' && state.radio
+      ? `Radio · ${state.radio.seed.title}`
+      : queueOptions.album || 'SMOL';
   media.metadata = track ? new MediaMetadata({
     title: track.title,
     artist: track.artist || 'SMOL',
-    album: queueOptions.album || 'SMOL',
+    album,
     artwork: [4, 8].map((scale) => ({
       src: `${track.coverUrl}?scale=${scale}`,
       sizes: `${scale * 64}x${scale * 64}`,
@@ -287,10 +322,20 @@ function handlePlaying() {
 function handleEnded() {
   if (!audio?.ended || !state.track || !wantsPlayback) return;
   pausePlayBeacon();
+  if (state.mode === 'radio') {
+    acceptedRadioIds.add(state.track.smolId);
+  }
   if (selectAdjacent(1)) return;
+  if (state.mode === 'radio' && state.radio && (state.radio.loading || state.radio.refilling)) {
+    pendingAdvanceAfterRefill = true;
+    return;
+  }
   wantsPlayback = false;
   clearBuffering();
   state.status = 'paused';
+  if (state.mode === 'queue' && state.queue.length === 1) {
+    state.endedSingleTrack = true;
+  }
   if (media) media.playbackState = 'paused';
   syncPosition();
 }
@@ -448,6 +493,73 @@ export function attach(element: HTMLAudioElement) {
     }
   }
   state.ready = true;
+  restoreRadioSnapshot();
+}
+
+function persistRadioSnapshot() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (state.mode !== 'radio' || !state.radio || !state.queue.length || state.index < 0) {
+      window.sessionStorage.removeItem(RADIO_SESSION_STORAGE_KEY);
+      return;
+    }
+    const snapshot: PersistedRadioSnapshot = {
+      v: 1,
+      queue: state.queue.map((t) => ({ ...t })),
+      index: state.index,
+      radio: {
+        seed: { ...state.radio.seed },
+        cursor: state.radio.cursor,
+        source: state.radio.source,
+        sessionSeed: state.radio.sessionSeed,
+        exhausted: state.radio.exhausted,
+      },
+    };
+    window.sessionStorage.setItem(RADIO_SESSION_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+function restoreRadioSnapshot() {
+  if (typeof window === 'undefined' || !audio || state.track) return;
+  try {
+    const snap = parsePersistedRadioSnapshot(window.sessionStorage.getItem(RADIO_SESSION_STORAGE_KEY));
+    if (!snap) return;
+    const restoredTrack = snap.queue[snap.index];
+    if (!restoredTrack) return;
+    state.queue = snap.queue;
+    state.index = snap.index;
+    state.track = restoredTrack;
+    state.mode = 'radio';
+    state.endedSingleTrack = false;
+    state.radio = {
+      ...snap.radio,
+      loading: false,
+      refilling: false,
+      error: null,
+    };
+    resetPlayBeacon(restoredTrack.musicId, restoredTrack.smolId);
+    publishMetadata();
+    loadSource(restoredTrack.src, false);
+  } catch {
+    // Ignore malformed or blocked storage.
+  }
+}
+
+function clearRadioInternal() {
+  ++radioGeneration;
+  radioAbort?.abort();
+  radioAbort = undefined;
+  inflightRefillCursor = null;
+  pendingAdvanceAfterRefill = false;
+  acceptedRadioIds.clear();
+  likedRadioIds.clear();
+  skippedRadioIds.clear();
+  state.mode = 'queue';
+  state.radio = null;
+  state.endedSingleTrack = false;
+  persistRadioSnapshot();
 }
 
 function select(index: number) {
@@ -455,18 +567,25 @@ function select(index: number) {
   if (!track) return;
   state.index = index;
   state.track = track;
+  state.endedSingleTrack = false;
   fallbackUsed = false;
   preventAutomaticResume = false;
   resetPlayBeacon(track.musicId, track.smolId);
   publishMetadata();
   loadSource(track.src, true);
+  if (state.mode === 'radio') {
+    persistRadioSnapshot();
+    maybePrefetchRadio();
+  }
 }
 
 export function playQueue(tracks: readonly Track[], start: number, options: QueueOptions = {}) {
   if (!audio || !tracks[start]) return;
+  clearRadioInternal();
   state.queue = tracks.map((track) => ({ ...track }));
   queueOptions = { ...options };
   state.queueId = options.id;
+  state.queueLabel = options.album;
   select(start);
 }
 
@@ -549,8 +668,244 @@ function selectAdjacent(offset: number): boolean {
   return true;
 }
 
-export function next() { selectAdjacent(1); }
+export function next() {
+  if (state.mode === 'radio' && state.track) {
+    if (isTrackAccepted(state.currentTime, state.duration, state.track.liked)) {
+      acceptedRadioIds.add(state.track.smolId);
+    } else {
+      skippedRadioIds.add(state.track.smolId);
+    }
+  }
+  selectAdjacent(1);
+}
 export function previous() { selectAdjacent(-1); }
+
+function maybePrefetchRadio() {
+  if (state.mode !== 'radio' || !state.radio) return;
+  const radioState = state.radio;
+  if (radioState.loading || radioState.refilling || radioState.exhausted || !radioState.cursor) return;
+  const remaining = state.queue.length - 1 - state.index;
+  if (remaining > RADIO_REFILL_THRESHOLD) return;
+  if (inflightRefillCursor === radioState.cursor) return;
+
+  const parentCursor = radioState.cursor;
+  const gen = radioGeneration;
+  inflightRefillCursor = parentCursor;
+  radioState.refilling = true;
+  radioState.error = null;
+
+  const controller = new AbortController();
+  radioAbort = controller;
+
+  void fetchNextRadioBatch({
+    seedId: radioState.seed.id,
+    cursor: parentCursor,
+    limit: 10,
+    acceptedIds: [...acceptedRadioIds].slice(-8),
+    likedIds: [...likedRadioIds].slice(-8),
+    skippedIds: [...skippedRadioIds].slice(-8),
+    signal: controller.signal,
+  })
+    .then((response) => {
+      if (gen !== radioGeneration || state.mode !== 'radio' || !state.radio) return;
+      if (state.radio.cursor !== parentCursor) return;
+
+      const incoming = response.tracks
+        .map((smol) => toTrack(smol))
+        .filter((track): track is Track => track !== null);
+      if (incoming.length > 0) {
+        state.queue = appendUniqueRadioTracks(state.queue, incoming);
+      }
+      state.radio.cursor = response.cursor;
+      state.radio.source = response.source;
+      state.radio.exhausted = response.exhausted || (!response.cursor && incoming.length === 0);
+      state.radio.refilling = false;
+      persistRadioSnapshot();
+
+      if (pendingAdvanceAfterRefill) {
+        pendingAdvanceAfterRefill = false;
+        selectAdjacent(1);
+      }
+    })
+    .catch((err) => {
+      if (controller.signal.aborted || gen !== radioGeneration || !state.radio) return;
+      state.radio.refilling = false;
+      state.radio.error = err instanceof Error ? err.message : 'Could not load more radio songs.';
+      if (pendingAdvanceAfterRefill) {
+        pendingAdvanceAfterRefill = false;
+        wantsPlayback = false;
+        state.status = 'paused';
+        if (media) media.playbackState = 'paused';
+      }
+    })
+    .finally(() => {
+      if (inflightRefillCursor === parentCursor) {
+        inflightRefillCursor = null;
+      }
+    });
+}
+
+export function setUpNextOpen(open: boolean) {
+  state.upNextOpen = open;
+  if (open) dismissToastsByTag('radio-status');
+}
+
+export function toggleUpNext() {
+  state.upNextOpen = !state.upNextOpen;
+  if (state.upNextOpen) dismissToastsByTag('radio-status');
+}
+
+export function startRadio(seedTrack: Track, options: { openUpNext?: boolean } = {}) {
+  if (!audio || !seedTrack?.smolId) return;
+
+  // Already running a station seeded by this exact song: open Up Next instead of restarting or toggling off.
+  if (state.mode === 'radio' && state.radio?.seed.id === seedTrack.smolId) {
+    state.upNextOpen = true;
+    return;
+  }
+
+  const gen = ++radioGeneration;
+  radioAbort?.abort();
+  const controller = new AbortController();
+  radioAbort = controller;
+  inflightRefillCursor = null;
+  pendingAdvanceAfterRefill = false;
+  acceptedRadioIds.clear();
+  likedRadioIds.clear();
+  skippedRadioIds.clear();
+
+  const isCurrentSeed = state.track?.smolId === seedTrack.smolId;
+  const seedJustEnded = isCurrentSeed && (state.endedSingleTrack || Boolean(audio.ended));
+  const sessionSeed = mintRadioSessionSeed();
+
+  queueOptions = {};
+  state.queueId = undefined;
+  state.queueLabel = undefined;
+  state.endedSingleTrack = false;
+  state.mode = 'radio';
+  state.radio = {
+    seed: {
+      id: seedTrack.smolId,
+      title: seedTrack.title,
+      artist: seedTrack.artist,
+      coverUrl: seedTrack.coverUrl,
+    },
+    cursor: null,
+    source: 'vector',
+    sessionSeed,
+    loading: true,
+    refilling: false,
+    exhausted: false,
+    error: null,
+  };
+  if (options.openUpNext) {
+    state.upNextOpen = true;
+    dismissToastsByTag('radio-status');
+  } else if (!state.upNextOpen) {
+    toast.info('Radio on', {
+      tag: 'radio-status',
+      duration: 3000,
+      actionLabel: 'Up Next',
+      onAction: () => {
+        setUpNextOpen(true);
+      },
+    });
+  }
+
+  if (isCurrentSeed && state.track) {
+    // Rule 1: Never restart the current track; replace everything after it.
+    state.queue = [state.track];
+    state.index = 0;
+    publishMetadata();
+    if (!seedJustEnded && audio.paused && state.status !== 'loading') {
+      play();
+    }
+  } else {
+    state.queue = [{ ...seedTrack }];
+    select(0);
+  }
+
+  void startSongRadio({
+    seedId: seedTrack.smolId,
+    mode: 'balanced',
+    limit: 10,
+    sessionSeed,
+    signal: controller.signal,
+  })
+    .then((response) => {
+      if (gen !== radioGeneration || state.mode !== 'radio' || !state.radio) return;
+      const incoming = response.tracks
+        .map((smol) => toTrack(smol))
+        .filter((track): track is Track => track !== null);
+      if (incoming.length > 0) {
+        state.queue = appendUniqueRadioTracks(state.queue, incoming);
+      }
+      state.radio.cursor = response.cursor;
+      state.radio.source = response.source;
+      state.radio.loading = false;
+      state.radio.exhausted = response.exhausted || incoming.length === 0;
+      if (incoming.length === 0) {
+        state.radio.error = 'No similar songs found yet for this track.';
+      }
+      persistRadioSnapshot();
+
+      if ((seedJustEnded || pendingAdvanceAfterRefill) && state.queue.length > state.index + 1) {
+        pendingAdvanceAfterRefill = false;
+        select(state.index + 1);
+      }
+    })
+    .catch((err) => {
+      if (controller.signal.aborted || gen !== radioGeneration || !state.radio) return;
+      state.radio.loading = false;
+      state.radio.exhausted = true;
+      state.radio.error = err instanceof Error ? err.message : 'Could not start radio right now.';
+      pendingAdvanceAfterRefill = false;
+    });
+}
+
+export function stopRadio() {
+  if (state.mode !== 'radio') return;
+  const current = state.track;
+  clearRadioInternal();
+  if (current) {
+    state.queue = [current];
+    state.index = 0;
+  } else {
+    state.queue = [];
+    state.index = -1;
+  }
+  state.queueId = undefined;
+  state.queueLabel = undefined;
+  state.upNextOpen = false;
+  publishMetadata();
+  toast.info('Radio stopped', { tag: 'radio-status', duration: 2500 });
+}
+
+export function jumpToQueueIndex(index: number) {
+  if (index < 0 || index >= state.queue.length) return;
+  if (index === state.index) {
+    toggle();
+    return;
+  }
+  select(index);
+}
+
+export function removeFromQueue(index: number) {
+  if (index < 0 || index >= state.queue.length || index === state.index) return;
+  const [removed] = state.queue.splice(index, 1);
+  if (index < state.index) {
+    state.index -= 1;
+  }
+  if (state.mode === 'radio' && removed) {
+    skippedRadioIds.add(removed.smolId);
+    persistRadioSnapshot();
+    maybePrefetchRadio();
+  }
+}
+
+export function getRadioMixtapeTracks(): Track[] {
+  return collectRadioMixtapeTracks(state.queue, skippedRadioIds);
+}
 
 export function seek(seconds: number) {
   if (!audio || !Number.isFinite(seconds) || !audio.seekable.length || !Number.isFinite(audio.duration)) return;
@@ -602,6 +957,8 @@ export function stop() {
   wantsPlayback = false;
   clearBuffering();
   resetPlayBeacon(null);
+  clearRadioInternal();
+  state.upNextOpen = false;
   resumePosition = undefined;
   audio.pause();
   audio.removeAttribute('src');
@@ -621,6 +978,15 @@ export function setTrackLiked(smolId: string, liked: boolean) {
   }
   for (const track of state.queue) {
     if (track.smolId === smolId) track.liked = liked;
+  }
+  if (state.mode === 'radio') {
+    if (liked) {
+      likedRadioIds.add(smolId);
+      acceptedRadioIds.add(smolId);
+      skippedRadioIds.delete(smolId);
+    } else {
+      likedRadioIds.delete(smolId);
+    }
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('smol:like-changed', { detail: { smolId, liked } }));
