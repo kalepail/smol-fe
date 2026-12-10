@@ -1,5 +1,7 @@
 <script lang="ts">
   import { authSheetState, closeAuthSheet, type AuthSheetMode } from '../../stores/authSheet.svelte';
+  import { getAuthChallengeRetryMessage } from '../../stores/authChallengeLimit.svelte';
+  import { PasskeyChallengeRateLimitError } from '../../services/api/auth';
   import { useAuthentication } from '../../hooks/useAuthentication';
   import { toast } from '../../stores/toast.svelte';
   import { parseUsername, USERNAME_HINT, USERNAME_MAX_RAW_LENGTH, usernameProblem } from '../../utils/username';
@@ -13,6 +15,8 @@
   let username = $state('');
   let submitting = $state(false);
   let error = $state<string | null>(null);
+  const rateLimitMessage = $derived(getAuthChallengeRetryMessage());
+  const rateLimited = $derived(rateLimitMessage !== null);
 
   $effect(() => {
     if (authSheetState.open) {
@@ -27,6 +31,7 @@
   ];
 
   async function handleSignIn() {
+    if (rateLimited) return;
     error = null;
     submitting = true;
     try {
@@ -39,7 +44,11 @@
         error = 'Your session changed while signing in, so this sign-in was cancelled. Try again.';
       }
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not sign in with your passkey.';
+      if (err instanceof PasskeyChallengeRateLimitError && getAuthChallengeRetryMessage()) {
+        error = null;
+      } else {
+        error = err instanceof Error ? err.message : 'Could not sign in with your passkey.';
+      }
     } finally {
       submitting = false;
     }
@@ -47,6 +56,7 @@
 
   async function handleSignUp(event: SubmitEvent) {
     event.preventDefault();
+    if (rateLimited) return;
     if (!username.trim()) {
       error = 'Enter a username to create an account.';
       return;
@@ -69,7 +79,11 @@
         error = 'Your session changed while creating your account. Try again or sign in with your passkey.';
       }
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Could not create your account.';
+      if (err instanceof PasskeyChallengeRateLimitError && getAuthChallengeRetryMessage()) {
+        error = null;
+      } else {
+        error = err instanceof Error ? err.message : 'Could not create your account.';
+      }
     } finally {
       submitting = false;
     }
@@ -101,7 +115,11 @@
           Use the passkey saved on this device to sign in to your SMOL library and wallet.
         </p>
 
-        {#if error}
+        {#if rateLimitMessage}
+          <p role="alert" data-challenge-rate-limit class="rounded-[var(--radius-control)] bg-danger/15 px-3 py-2 text-sm text-danger ring-1 ring-inset ring-danger/35">
+            {rateLimitMessage}
+          </p>
+        {:else if error}
           <p role="alert" class="rounded-[var(--radius-control)] bg-danger/15 px-3 py-2 text-sm text-danger ring-1 ring-inset ring-danger/35">
             {error}
           </p>
@@ -111,6 +129,7 @@
           variant="primary"
           fullWidth
           loading={submitting}
+          disabled={rateLimited}
           onclick={handleSignIn}
         >
           {submitting ? 'Signing in…' : 'Sign in with passkey'}
@@ -140,7 +159,11 @@
           Creates a Stellar smart wallet secured by your device passkey.
         </p>
 
-        {#if error}
+        {#if rateLimitMessage}
+          <p role="alert" data-challenge-rate-limit class="rounded-[var(--radius-control)] bg-danger/15 px-3 py-2 text-sm text-danger ring-1 ring-inset ring-danger/35">
+            {rateLimitMessage}
+          </p>
+        {:else if error}
           <p role="alert" class="rounded-[var(--radius-control)] bg-danger/15 px-3 py-2 text-sm text-danger ring-1 ring-inset ring-danger/35">
             {error}
           </p>
@@ -151,7 +174,7 @@
           variant="primary"
           fullWidth
           loading={submitting}
-          disabled={!username.trim()}
+          disabled={!username.trim() || rateLimited}
         >
           {submitting ? 'Creating account…' : 'Create account'}
         </Button>

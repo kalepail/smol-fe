@@ -378,6 +378,7 @@ let publishCalls = [];
 let playBeacons = [];
 let loginCalls = [];
 const authChallenges = new Map();
+let challengeRateLimit = null;
 let loginTokenSeq = 0;
 let logoutCalls = 0;
 let failNextSsrMixtapes = false;
@@ -426,6 +427,7 @@ createServer(async (req, res) => {
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Smol-Id',
+    'Access-Control-Expose-Headers': 'Retry-After',
   };
 
   if (req.method === 'OPTIONS') {
@@ -448,6 +450,7 @@ createServer(async (req, res) => {
     playBeacons = [];
     loginCalls = [];
     logoutCalls = 0;
+    challengeRateLimit = null;
     usernames.clear();
     usernames.set(address, artist.Username);
     ownerMixtapes.resetNonOwnerDrafts();
@@ -485,6 +488,20 @@ createServer(async (req, res) => {
 
   if (path === '/__fail-next-ssr-mixtapes') {
     failNextSsrMixtapes = req.method === 'POST';
+    res.writeHead(204, headers).end();
+    return;
+  }
+
+  if (path === '/__rate-limit-challenge') {
+    if (req.method === 'POST') {
+      const raw = await readBody(req);
+      const body = raw ? JSON.parse(raw) : {};
+      const count = typeof body.count === 'number' && body.count > 0 ? Math.floor(body.count) : 1;
+      const retryAfter = body.retryAfter === undefined ? 3 : body.retryAfter;
+      challengeRateLimit = { remaining: count, retryAfter };
+    } else {
+      challengeRateLimit = null;
+    }
     res.writeHead(204, headers).end();
     return;
   }
@@ -574,6 +591,19 @@ createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && path === '/auth/challenge') {
+    if (challengeRateLimit && challengeRateLimit.remaining > 0) {
+      challengeRateLimit.remaining -= 1;
+      const retryAfter = challengeRateLimit.retryAfter;
+      if (challengeRateLimit.remaining <= 0) challengeRateLimit = null;
+      const rlHeaders = {
+        ...headers,
+        'Content-Type': 'text/plain',
+        'Cache-Control': 'no-store',
+        ...(retryAfter !== null && retryAfter !== undefined ? { 'Retry-After': String(retryAfter) } : {}),
+      };
+      res.writeHead(429, rlHeaders).end('Too many passkey challenges; try again shortly');
+      return;
+    }
     const { purpose } = JSON.parse(await readBody(req));
     if (purpose !== 'signup' && purpose !== 'signin') {
       res.writeHead(400, headers).end('Invalid passkey challenge purpose');

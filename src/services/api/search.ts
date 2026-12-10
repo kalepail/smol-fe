@@ -1,17 +1,33 @@
 import type { SearchResponse } from '../../types/domain';
-import { ApiError, fetchWithTimeout, throwIfNotOk } from './fetch';
+import { formatActionRateLimitMessage } from '../../utils/rateLimit.ts';
+import { ApiError, fetchWithTimeout, throwIfNotOk } from './fetch.ts';
 
-const API_URL = import.meta.env.PUBLIC_API_URL;
+const API_URL = typeof import.meta.env !== 'undefined' ? (import.meta.env.PUBLIC_API_URL ?? '') : '';
 
 function buildSearchUrl(pathname: string, params: Record<string, string | number | undefined>): string {
-  const url = new URL(`${API_URL}${pathname}`);
+  const search = new URLSearchParams();
 
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === '') continue;
-    url.searchParams.set(key, String(value));
+    search.set(key, String(value));
   }
 
-  return url.toString();
+  const qs = search.toString();
+  const base = API_URL.replace(/\/$/, '');
+  return qs ? `${base}${pathname}?${qs}` : `${base}${pathname}`;
+}
+
+function throwIfSearchRateLimited(response: Response, endpoint: string): void {
+  if (response.status !== 429) return;
+  throw new ApiError(
+    429,
+    formatActionRateLimitMessage(
+      'Too many searches right now.',
+      response.headers.get('Retry-After'),
+      'Too many searches right now. Try again shortly.',
+    ),
+    endpoint,
+  );
 }
 
 export async function searchSmols(params: {
@@ -30,6 +46,7 @@ export async function searchSmols(params: {
     signal: params.signal,
   });
 
+  throwIfSearchRateLimited(response, endpoint);
   await throwIfNotOk(response, endpoint);
 
   return response.json();
@@ -49,6 +66,8 @@ export async function searchSimilarSmols(params: {
     credentials: 'include',
     signal: params.signal,
   });
+
+  throwIfSearchRateLimited(response, endpoint);
 
   if (!response.ok && response.status === 409) {
     throw new ApiError(409, 'Search indexing still in progress for this smol', endpoint);

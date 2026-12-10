@@ -1,5 +1,10 @@
 import { getAuthCookieDomain } from '../../utils/rpId.ts';
 import {
+  DEFAULT_CHALLENGE_RETRY_AFTER_SECONDS,
+  formatChallengeRateLimitMessage,
+  parseRetryAfterSeconds,
+} from '../../utils/rateLimit.ts';
+import {
   AUTH_EPOCH_COOKIE_NAME,
   AUTH_TRANSITION_CHANNEL,
   AUTH_TRANSITION_SOURCE,
@@ -42,11 +47,30 @@ interface PasskeyChallenge {
   rpId: string;
 }
 
+export class PasskeyChallengeRateLimitError extends Error {
+  readonly status = 429;
+  readonly retryAfterSeconds: number;
+  readonly retryAtMs: number;
+
+  constructor(retryAfterSeconds: number, nowMs: number = Date.now()) {
+    const safeSeconds =
+      Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+        ? retryAfterSeconds
+        : DEFAULT_CHALLENGE_RETRY_AFTER_SECONDS;
+    super(formatChallengeRateLimitMessage(safeSeconds));
+    this.name = 'PasskeyChallengeRateLimitError';
+    this.retryAfterSeconds = safeSeconds;
+    this.retryAtMs = nowMs + Math.round(safeSeconds * 1000);
+  }
+}
+
 export async function requestPasskeyChallenge(
   apiUrl: string,
   purpose: 'signin' | 'signup',
   fetchImpl: typeof fetch = fetch,
+  nowMs: number = Date.now(),
 ): Promise<PasskeyChallenge> {
+  let rateLimitError: PasskeyChallengeRateLimitError | null = null;
   try {
     // The wallet address is discovered during the passkey ceremony.
     const response = await fetchImpl(`${apiUrl}/auth/challenge`, {
@@ -55,7 +79,13 @@ export async function requestPasskeyChallenge(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ purpose }),
     });
-    if (response.ok) {
+    if (response.status === 429) {
+      const parsed = parseRetryAfterSeconds(response.headers.get('Retry-After'), nowMs);
+      rateLimitError = new PasskeyChallengeRateLimitError(
+        parsed ?? DEFAULT_CHALLENGE_RETRY_AFTER_SECONDS,
+        nowMs,
+      );
+    } else if (response.ok) {
       const result: Partial<PasskeyChallenge> | null = await response.json();
       if (
         typeof result?.challengeId === 'string' && result.challengeId &&
@@ -69,6 +99,7 @@ export async function requestPasskeyChallenge(
   } catch {
     // Network failures and invalid JSON use the same message as failed responses.
   }
+  if (rateLimitError) throw rateLimitError;
   throw new Error(purpose === 'signup'
     ? 'Could not start account creation. Try again.'
     : 'Could not start passkey sign-in. Try again.');

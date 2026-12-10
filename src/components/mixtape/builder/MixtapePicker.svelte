@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import type { Smol } from '../../../types/domain';
   import { searchSmols } from '../../../services/api/search';
-  import { fetchWithTimeout, throwIfNotOk } from '../../../services/api/fetch';
+  import { ApiError, fetchWithTimeout, throwIfNotOk } from '../../../services/api/fetch';
   import { mixtapeTrackIds, toggleDraftTrack } from '../../../stores/mixtape.svelte';
   import { userState } from '../../../stores/user.svelte';
   import { shortenAddress } from '../../../utils/address';
@@ -77,9 +77,9 @@
         ...item,
         Public: item.Public === 0 ? 0 : 1,
       }));
-    } catch {
+    } catch (err) {
       if (seq !== fetchSeq) return;
-      error = 'Could not search songs right now.';
+      error = err instanceof ApiError && err.status === 429 ? err.message : 'Could not search songs right now.';
       items = [];
     } finally {
       if (seq === fetchSeq) loading = false;

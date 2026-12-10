@@ -1,3 +1,4 @@
+import { formatActionRateLimitMessage } from '../../utils/rateLimit.ts';
 import { displayUsername, usernameProblemFromReason } from '../../utils/username.ts';
 
 export interface UpdateUsernameResponse {
@@ -94,7 +95,14 @@ export async function updateUsername(
     throw new UsernameUpdateError('Your account session changed. Refreshing…', { status, code });
   }
   if (status === 429) {
-    throw new UsernameUpdateError('You changed your name recently. Try again shortly.', { status, code });
+    throw new UsernameUpdateError(
+      formatActionRateLimitMessage(
+        'You changed your name too many times.',
+        response.headers.get('Retry-After'),
+        'You changed your name recently. Try again shortly.',
+      ),
+      { status, code },
+    );
   }
   throw new UsernameUpdateError("Couldn't save your display name. Try again.", { status, code, reason });
 }

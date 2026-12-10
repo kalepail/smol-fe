@@ -2,9 +2,14 @@ import { navigate } from 'astro:transitions/client';
 import { setUserAuth, clearUserAuth } from '../stores/user.svelte';
 import { resetBalance } from '../stores/balance.svelte';
 import {
+  getAuthChallengeRemainingSeconds,
+  startAuthChallengeCooldown,
+} from '../stores/authChallengeLimit.svelte';
+import {
   createAccountSession,
   notifyAuthTransition,
   observeAuthTransitions,
+  PasskeyChallengeRateLimitError,
   requestPasskeyChallenge,
   submitLogin,
   submitLogout,
@@ -43,6 +48,17 @@ function clearPrivateState() {
 }
 
 export function useAuthentication() {
+  async function requestTrackedChallenge(purpose: 'signin' | 'signup') {
+    try {
+      return await requestPasskeyChallenge(import.meta.env.PUBLIC_API_URL, purpose);
+    } catch (err) {
+      if (err instanceof PasskeyChallengeRateLimitError) {
+        startAuthChallengeCooldown(err.retryAtMs);
+      }
+      throw err;
+    }
+  }
+
   /**
    * Interactive passkey login. Resolves `{ committed: false }` when a newer
    * login / signup or a logout started meanwhile: no POST /login is sent if
@@ -50,13 +66,17 @@ export function useAuthentication() {
    * happened while the POST was in flight.
    */
   async function login(): Promise<LoginOutcome> {
+    const remaining = getAuthChallengeRemainingSeconds();
+    if (remaining > 0) {
+      throw new PasskeyChallengeRateLimitError(remaining);
+    }
     const seam = e2eAuthSeams();
     const ticket = auth.begin();
     // New wallet epoch: an on-demand restore still in flight for the previous
     // session can never bind (or be returned) once this connects.
     const walletTicket = beginWalletAuthTransition();
     const [{ challengeId, challenge, rpId }, passkeyKit] = await Promise.all([
-      requestPasskeyChallenge(import.meta.env.PUBLIC_API_URL, 'signin'),
+      requestTrackedChallenge('signin'),
       seam?.connectWallet ? null : import('../utils/passkey-kit'),
     ]);
     if (!auth.isCurrent(ticket)) return { committed: false };
@@ -92,6 +112,10 @@ export function useAuthentication() {
     if (!parsed.ok) {
       throw new Error(usernameProblem(username) ?? 'Invalid username.');
     }
+    const remaining = getAuthChallengeRemainingSeconds();
+    if (remaining > 0) {
+      throw new PasskeyChallengeRateLimitError(remaining);
+    }
     const canonicalUsername = parsed.username;
 
     const transitionObserver = observeAuthTransitions();
@@ -101,7 +125,7 @@ export function useAuthentication() {
       const walletTicket = beginWalletAuthTransition();
       const hasCompetingAuthEvent = () => !auth.isCurrent(ticket) || transitionObserver.hasCompetingTransition();
       const [{ challengeId, challenge, rpId }, passkeyKit] = await Promise.all([
-        requestPasskeyChallenge(import.meta.env.PUBLIC_API_URL, 'signup'),
+        requestTrackedChallenge('signup'),
         seam?.createWallet && seam?.send ? null : import('../utils/passkey-kit'),
       ]);
       if (hasCompetingAuthEvent()) return { committed: false };

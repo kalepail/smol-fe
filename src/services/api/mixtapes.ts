@@ -1,6 +1,7 @@
 import type { MixtapeDraft } from '../../types/domain';
 import { ApiError, fetchWithTimeout, LONG_TIMEOUT, throwIfNotOk } from './fetch.ts';
 import { parseRetryAfter } from '../../utils/httpRetry.ts';
+import { formatActionRateLimitMessage } from '../../utils/rateLimit.ts';
 import { toMixtapeDraftPayload, type ApiMixtapeDraft, type MixtapeDraftPayload } from './mixtapeDraft.ts';
 
 /**
@@ -249,6 +250,19 @@ export async function publishMixtape(
       'Your session expired. Sign in again to publish — your draft is safe.',
       'auth',
       response.status
+    );
+  }
+
+  if (response.status === 429) {
+    throw new MixtapePublishError(
+      formatActionRateLimitMessage(
+        'You’re saving mixtapes too quickly.',
+        response.headers.get('Retry-After'),
+        'You’re saving mixtapes too quickly. Try again shortly — your draft is safe.',
+        { suffix: ' — your draft is safe.' }
+      ),
+      'server',
+      429
     );
   }
 
@@ -527,6 +541,17 @@ async function ownerRequest(
       throw new MixtapeActionError('Give your mixtape a name.', 'invalid', { status });
     }
     throw new MixtapeActionError(`Couldn’t ${context.action}. Check the mixtape and try again.`, 'invalid', { status });
+  }
+  if (status === 429) {
+    throw new MixtapeActionError(
+      formatActionRateLimitMessage(
+        'You’re making mixtape changes too quickly.',
+        response.headers.get('Retry-After'),
+        'You’re making mixtape changes too quickly. Try again shortly.'
+      ),
+      'server',
+      { status, code }
+    );
   }
   if (status === 503) {
     throw new MixtapeActionError(`SMOL is still finishing that. Try again in a moment.`, 'server', { status, code });

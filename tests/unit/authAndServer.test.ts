@@ -17,6 +17,7 @@ import {
   createAccountSession,
   notifyAuthTransition,
   observeAuthTransitions,
+  PasskeyChallengeRateLimitError,
   readAuthEpochCookie,
   readAuthTransitionMarker,
   requestPasskeyChallenge,
@@ -81,6 +82,74 @@ test('requestPasskeyChallenge gives a clean fallback for HTTP, JSON, shape, and 
       requestPasskeyChallenge('https://api.smol.xyz', 'signup', fakeFetch),
       { message: 'Could not start account creation. Try again.' },
     );
+  }
+});
+
+test('requestPasskeyChallenge surfaces 429 with Retry-After and never retries automatically', async () => {
+  const now = 1_700_000_000_000;
+  const cases: Array<{
+    purpose: 'signin' | 'signup';
+    header: string | null;
+    expectedSeconds: number;
+    expectedMessage: string;
+  }> = [
+    {
+      purpose: 'signin',
+      header: '5',
+      expectedSeconds: 5,
+      expectedMessage: 'Too many passkey requests from this network. Try again in 5 seconds.',
+    },
+    {
+      purpose: 'signup',
+      header: '1',
+      expectedSeconds: 1,
+      expectedMessage: 'Too many passkey requests from this network. Try again in 1 second.',
+    },
+    {
+      purpose: 'signin',
+      header: '91',
+      expectedSeconds: 91,
+      expectedMessage: 'Too many passkey requests from this network. Try again in 2 minutes.',
+    },
+    {
+      purpose: 'signup',
+      header: null,
+      expectedSeconds: 60,
+      expectedMessage: 'Too many passkey requests from this network. Try again in 60 seconds.',
+    },
+    {
+      purpose: 'signin',
+      header: 'garbage',
+      expectedSeconds: 60,
+      expectedMessage: 'Too many passkey requests from this network. Try again in 60 seconds.',
+    },
+  ];
+
+  for (const tc of cases) {
+    let calls = 0;
+    await assert.rejects(
+      requestPasskeyChallenge(
+        'https://api.smol.xyz',
+        tc.purpose,
+        async () => {
+          calls += 1;
+          return new Response('Too many passkey challenges; try again shortly', {
+            status: 429,
+            headers: tc.header !== null ? { 'Retry-After': tc.header } : undefined,
+          });
+        },
+        now,
+      ),
+      (err: unknown) => {
+        assert.ok(err instanceof PasskeyChallengeRateLimitError);
+        assert.equal(err.status, 429);
+        assert.equal(err.retryAfterSeconds, tc.expectedSeconds);
+        assert.equal(err.retryAtMs, now + tc.expectedSeconds * 1000);
+        assert.equal(err.message, tc.expectedMessage);
+        return true;
+      },
+    );
+    assert.equal(calls, 1);
   }
 });
 
