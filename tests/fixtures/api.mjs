@@ -764,6 +764,11 @@ createServer(async (req, res) => {
   } else if (path === '/artists/fixture-artist/smols' && req.method === 'GET') {
     const currentArtist = decorateArtist();
     data = { ...list, smols: tracks.map(decorateSmol), users: [currentArtist], artist: currentArtist };
+  } else if (path === '/artists/client-only-artist/smols' && req.method === 'GET') {
+    // Dedicated sentinel for P1-12: simulate an SSR upstream failure so initialData is null and
+    // ArtistPage must populate from SmolGrid's client-side fetch (parallel-safe, no mutable toggle).
+    res.writeHead(503, { ...headers, 'Content-Type': 'text/plain' }).end('upstream unavailable');
+    return;
   } else if (req.method === 'GET' && /^\/artists\/[^/]+\/smols$/.test(path)) {
     const artistAddr = decodeURIComponent(path.slice('/artists/'.length, -'/smols'.length));
     const resolved = resolveUsername(artistAddr);

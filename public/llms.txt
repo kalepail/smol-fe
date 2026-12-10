@@ -6,6 +6,7 @@
 
 - [SMOL feed](https://smol.xyz/)
 - [About SMOL](https://smol.xyz/about)
+- [Support](https://smol.xyz/support)
 - [Mixtapes](https://smol.xyz/mixtapes)
 - [Terms of Service](https://smol.xyz/terms)
 - [Privacy Policy](https://smol.xyz/privacy)

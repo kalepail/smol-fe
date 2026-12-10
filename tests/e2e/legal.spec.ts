@@ -16,7 +16,7 @@ const VIEWPORTS = [
 ];
 
 for (const vp of VIEWPORTS) {
-  test(`legal links in auth sheet, account sheet, /account, and /terms + /privacy (${vp.tag})`, async ({
+  test(`legal and support links in footer, auth sheet, account sheet, /account, /terms, /privacy, and /support (${vp.tag})`, async ({
     page,
     context,
   }) => {
@@ -25,12 +25,16 @@ for (const vp of VIEWPORTS) {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // 1. Signed-out: open AuthSheet -> verify 44x44px Terms/Privacy/CC BY 4.0 links -> navigate to /terms
+    // 1. Signed-out: verify footer + AuthSheet links (>= 44x44px in sheet) -> navigate to /terms, /privacy, /support
     await page.goto('/');
+    const footerNav = page.locator('#site-footer').getByRole('navigation', { name: 'Site information' });
+    await expect(footerNav.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support');
+
     await page.getByRole('button', { name: 'Sign in' }).first().click();
     const authDialog = page.locator('dialog[open]');
     const authLegal = authDialog.getByRole('navigation', { name: 'About and legal' });
     await expect(authLegal).toBeVisible();
+    await expect(authLegal.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support');
     await expect(authLegal.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute('href', '/terms');
     await expect(authLegal.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy');
     await expect(authLegal.getByRole('link', { name: 'CC BY 4.0', exact: true })).toHaveAttribute(
@@ -66,7 +70,19 @@ for (const vp of VIEWPORTS) {
     await expect(page.getByRole('link', { name: 'privacy@smol.xyz' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-    // 2. Signed-in: AccountSheet + /account legal links
+    // Navigate to Support page from footer
+    await page.locator('#site-footer').getByRole('link', { name: 'Support', exact: true }).click();
+    await expect(page).toHaveURL(/\/support$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'SMOL Support' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'support@smol.xyz' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'privacy@smol.xyz' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Delete your SMOL account' })).toHaveAttribute('href', '/delete-account');
+    await expect(page.getByText('How do passkeys work, and what if I lose mine?')).toBeVisible();
+    await expect(page.getByText('How long does it take to create a song?')).toBeVisible();
+    await expect(page.getByText('How do I report content or a user?')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    // 2. Signed-in: AccountSheet + /account legal & support links
     await context.addCookies([
       { name: 'smol_token', httpOnly: true, value: fakeSmolJwt(), url: 'http://127.0.0.1:4328' },
     ]);
@@ -75,6 +91,7 @@ for (const vp of VIEWPORTS) {
     const acctDialog = page.locator('dialog[open]');
     const acctLegal = acctDialog.getByRole('navigation', { name: 'About and legal' });
     await expect(acctLegal).toBeVisible();
+    await expect(acctLegal.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support');
     await expect(acctLegal.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute('href', '/terms');
     await expect(acctLegal.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy');
 
@@ -94,6 +111,7 @@ for (const vp of VIEWPORTS) {
     await expect(page).toHaveURL(/\/account$/);
     const pageLegal = page.getByRole('navigation', { name: 'Legal' });
     await expect(pageLegal).toBeVisible();
+    await expect(pageLegal.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support');
     await expect(pageLegal.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute('href', '/terms');
     await expect(pageLegal.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', '/privacy');
 

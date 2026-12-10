@@ -1,0 +1,149 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const pageTitle = 'Support';
+const description =
+  'Get help with SMOL on the web, iOS, and Android — contact options, account deletion, passkeys, song generation time, and reporting content.';
+
+const linkClass =
+  'focus-ring rounded text-ink-1 underline decoration-line-strong underline-offset-4 hover:decoration-ink-1';
+
+const faqs = [
+  {
+    question: 'How do passkeys work, and what if I lose mine?',
+    answer:
+      'Signing up creates a self-custodial Stellar smart account controlled by a WebAuthn passkey in your device or password manager (such as iCloud Keychain, Google Password Manager, or 1Password). Private keys never leave your device, and SMOL cannot recover a lost passkey. Keep passkey sync enabled, and sign in with the original passkey created for your SMOL account. If you see a temporary cooldown after repeated sign-in attempts, wait for the countdown to finish before trying again.',
+  },
+  {
+    question: 'How long does it take to create a song?',
+    answer:
+      'Classic mode renders two full takes in about 2 to 6 minutes so you can compare them, while ElevenLabs produces one complete track in roughly a minute. Generation runs in the background, so you can leave the page or switch apps while audio and pixel cover art finish rendering. If a track fails to generate, you can retry it from the song page or your Created library.',
+  },
+  {
+    question: 'How do I report content or a user?',
+    answer:
+      'In the SMOL iOS and Android apps, open the menu on any song, mixtape, or artist to report content or block an account—blocking immediately hides that creator’s songs and mixtapes from your view. On the web, or for copyright, impersonation, or urgent takedown requests, email support@smol.xyz (or privacy@smol.xyz for privacy and child-safety removals) with a link to the song, mixtape, or artist.',
+  },
+];
+
+const supportSchema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebPage',
+      '@id': 'https://smol.xyz/support',
+      url: 'https://smol.xyz/support',
+      name: 'SMOL Support',
+      description,
+      isPartOf: { '@id': 'https://smol.xyz/#website' },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: faqs.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.answer,
+        },
+      })),
+    },
+  ],
+};
+---
+
+<Layout title={pageTitle} description={description}>
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify(supportSchema)} />
+
+  <article class="app-container py-8 sm:py-12">
+    <div class="mx-auto max-w-3xl">
+      <header class="border-b border-line pb-6">
+        <p class="font-mono text-xs uppercase tracking-widest text-accent">Support</p>
+        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-ink-1 sm:text-4xl">
+          SMOL Support
+        </h1>
+        <p class="mt-3 max-w-[65ch] text-base leading-relaxed text-ink-2">
+          Help for SMOL (<span class="text-ink-1">smol.xyz</span>) on the web, iOS, and Android. Operated by Tiny Anvil,
+          LLC.
+        </p>
+        <p class="mt-3 text-sm text-ink-2">
+          <a href="/about" class={linkClass}>About</a>
+          <span class="mx-2 text-ink-3" aria-hidden="true">·</span>
+          <a href="/terms" class={linkClass}>Terms of Service</a>
+          <span class="mx-2 text-ink-3" aria-hidden="true">·</span>
+          <a href="/privacy" class={linkClass}>Privacy Policy</a>
+          <span class="mx-2 text-ink-3" aria-hidden="true">·</span>
+          <a href="/delete-account" class={linkClass}>Delete account</a>
+        </p>
+      </header>
+
+      <section
+        aria-labelledby="get-help-heading"
+        class="mt-6 space-y-3 rounded-[var(--radius-control)] bg-surface-1 p-5 text-sm leading-relaxed text-ink-2 ring-1 ring-inset ring-line sm:p-6"
+      >
+        <h2 id="get-help-heading" class="text-lg font-semibold text-ink-1">How to get help</h2>
+        <p class="max-w-[65ch]">
+          Reach out using the channel that best fits your question. Include your SMOL username or public address, your
+          device or browser, and a link to any track or mixtape involved. Keep passwords, passkeys, and recovery codes
+          private.
+        </p>
+        <ul class="list-disc space-y-2 pl-5">
+          <li>
+            <strong class="font-medium text-ink-1">General support &amp; content reports:</strong> Email{' '}
+            <a href="mailto:support@smol.xyz" class={linkClass}>support@smol.xyz</a> for app issues, account questions,
+            or reporting songs, mixtapes, and users.
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">Privacy &amp; data removal:</strong> Email{' '}
+            <a href="mailto:privacy@smol.xyz" class={linkClass}>privacy@smol.xyz</a> for privacy questions or off-chain
+            data removal requests.
+          </li>
+          <li>
+            <strong class="font-medium text-ink-1">Web bugs &amp; feedback:</strong> Open an issue on our{' '}
+            <a
+              href="https://github.com/kalepail/smol-fe/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              class={linkClass}
+            >GitHub repository</a>.
+          </li>
+        </ul>
+      </section>
+
+      <div class="mt-8 space-y-10 text-sm leading-relaxed text-ink-2">
+        <section aria-labelledby="delete-account-heading" class="space-y-3">
+          <h2 id="delete-account-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+            Delete your account
+          </h2>
+          <p class="max-w-[65ch] text-base leading-relaxed">
+            You can delete your account directly in the SMOL iOS or Android app under{' '}
+            <strong class="font-medium text-ink-1">Account → Delete account</strong> by confirming with your passkey, or
+            start a deletion request by email even if you uninstalled SMOL or lost access to your passkey.
+          </p>
+          <p class="max-w-[65ch] text-base leading-relaxed">
+            See{' '}
+            <a href="/delete-account" class={linkClass}>Delete your SMOL account</a>{' '}
+            for step-by-step instructions and details on what is deleted versus what stays on the public Stellar
+            blockchain.
+          </p>
+        </section>
+
+        <section aria-labelledby="faq-heading">
+          <h2 id="faq-heading" class="text-xl font-semibold tracking-tight text-ink-1">
+            Frequently asked questions
+          </h2>
+          <dl class="mt-6 divide-y divide-line border-t border-b border-line">
+            {
+              faqs.map((item) => (
+                <div class="space-y-2 py-5">
+                  <dt class="text-base font-medium text-ink-1">{item.question}</dt>
+                  <dd class="max-w-[65ch] text-base leading-relaxed text-ink-2">{item.answer}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </section>
+      </div>
+    </div>
+  </article>
+</Layout>
