@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { attach, next, player, previous, seek, setTrackLiked, toggle } from '../../stores/audio.svelte';
+  import { attach, next, player, previous, seek, setTrackLiked, setVolume, toggle, toggleMute } from '../../stores/audio.svelte';
   import CoverArt from '../ui/CoverArt.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Icon, { type IconName } from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import LikeButton from '../ui/LikeButton.svelte';
   import Loader from '../ui/Loader.svelte';
@@ -37,6 +37,11 @@
   const failed = $derived(player.status === 'error');
   const actionLabel = $derived(failed ? 'Retry' : playing || loading ? 'Pause' : 'Play');
   const hasQueueNav = $derived(player.queue.length > 1);
+  const mutedOrZero = $derived(player.muted || player.volume <= 0);
+  const volumePercent = $derived(mutedOrZero ? 0 : Math.round(player.volume * 100));
+  const volumeIcon = $derived<IconName>(
+    mutedOrZero ? 'volume-mute' : player.volume < 0.5 ? 'volume-low' : 'volume-high'
+  );
 
   $effect(() => {
     if (!player.track && sheetOpen) {
@@ -49,9 +54,9 @@
   <section
     id="audio-player"
     aria-label="Audio player"
-    class="fixed left-[max(0.5rem,env(safe-area-inset-left,0px))] right-[max(0.5rem,env(safe-area-inset-right,0px))] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom,0px)+8px)] z-30 overflow-hidden rounded-[var(--radius-control)] bg-surface-2/92 ring-1 ring-inset ring-line-strong backdrop-blur-xl lg:left-0 lg:right-0 lg:bottom-0 lg:rounded-none lg:border-t lg:border-line lg:ring-0 lg:bg-surface-2/95"
+    class="@container fixed left-[max(0.5rem,env(safe-area-inset-left,0px))] right-[max(0.5rem,env(safe-area-inset-right,0px))] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom,0px)+8px)] z-30 overflow-hidden rounded-[var(--radius-control)] bg-surface-2/92 ring-1 ring-inset ring-line-strong backdrop-blur-xl lg:left-0 lg:right-0 lg:bottom-0 lg:rounded-none lg:border-t lg:border-line lg:ring-0 lg:bg-surface-2/95"
   >
-    <div class="mx-auto flex h-16 max-w-[var(--content-max)] items-center gap-2 px-2.5 lg:grid lg:h-[72px] lg:grid-cols-[minmax(0,1fr)_minmax(280px,460px)_minmax(0,1fr)] lg:gap-4 lg:pl-[max(2rem,env(safe-area-inset-left,0px))] lg:pr-[max(2rem,env(safe-area-inset-right,0px))]">
+    <div class="mx-auto flex h-16 max-w-[var(--content-max)] items-center gap-2 px-2.5 lg:grid lg:h-[72px] lg:grid-cols-[minmax(160px,1fr)_minmax(180px,1.25fr)_minmax(max-content,1fr)] lg:gap-4 lg:pl-[max(2rem,env(safe-area-inset-left,0px))] lg:pr-[max(2rem,env(safe-area-inset-right,0px))]">
       <!-- Track info: tapping opens NowPlayingSheet on mobile; title links directly on desktop -->
       <div class="flex min-w-0 flex-1 items-center gap-3">
         <button
@@ -95,7 +100,7 @@
       </div>
 
       <!-- Center transport + desktop scrubber -->
-      <div class="flex shrink-0 items-center gap-1 lg:flex-col lg:justify-center lg:gap-1">
+      <div class="flex shrink-0 items-center gap-1 lg:min-w-0 lg:flex-col lg:justify-center lg:gap-1">
         <div class="flex items-center gap-1 lg:gap-2">
           <div class="hidden lg:block">
             <IconButton label="Previous track" disabled={!hasQueueNav} onclick={previous}>
@@ -141,8 +146,8 @@
         </div>
 
         {#if player.seekable}
-          <div class="hidden w-full items-center gap-2 text-[11px] text-ink-2 tabular lg:flex">
-            <span>{formatTime(position)}</span>
+          <div class="hidden w-full min-w-0 items-center gap-2 text-[11px] text-ink-2 tabular lg:flex">
+            <span class="shrink-0">{formatTime(position)}</span>
             <input
               type="range"
               aria-label="Seek audio"
@@ -163,15 +168,44 @@
               onblur={() => {
                 scrub = null;
               }}
-              class="h-4 w-full cursor-pointer accent-accent"
+              class="h-4 min-w-0 flex-1 cursor-pointer accent-accent"
             />
-            <span>{formatTime(player.duration)}</span>
+            <span class="shrink-0">{formatTime(player.duration)}</span>
           </div>
         {/if}
       </div>
 
-      <!-- Desktop right: Lyrics shortcut + Expand player -->
-      <div class="hidden items-center justify-end gap-1 lg:flex">
+      <!-- Desktop right: Volume (container-width gated) + Lyrics shortcut + Expand player -->
+      <div class="hidden min-w-0 items-center justify-end gap-1 lg:flex">
+        <div class="hidden items-center @[660px]:flex">
+          <IconButton
+            label={mutedOrZero ? 'Unmute' : 'Mute'}
+            pressed={mutedOrZero}
+            class={mutedOrZero ? 'text-ink-3 hover:text-ink-1' : ''}
+            onclick={toggleMute}
+          >
+            <Icon name={volumeIcon} size={18} />
+          </IconButton>
+          {#if player.volumeControlSupported}
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={volumePercent}
+              aria-label="Playback volume"
+              aria-valuetext={mutedOrZero ? 'Muted' : `${volumePercent}%`}
+              style={`--volume-pct: ${volumePercent}%`}
+              oninput={(event) => {
+                setVolume(event.currentTarget.valueAsNumber / 100, { commit: false });
+              }}
+              onchange={(event) => {
+                setVolume(event.currentTarget.valueAsNumber / 100);
+              }}
+              class="volume-slider focus-ring hidden h-11 w-20 cursor-pointer @[860px]:block @[1150px]:w-24"
+            />
+          {/if}
+        </div>
         <IconButton label="Lyrics" onclick={() => openSheet(true)}>
           <Icon name="lyrics" size={18} />
         </IconButton>

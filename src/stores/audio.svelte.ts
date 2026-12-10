@@ -1,6 +1,16 @@
 import type { Smol } from '../types/domain';
 import { shortenAddress } from '../utils/address';
 import { toTrack, trackKey, type Track } from '../utils/track';
+import {
+  DEFAULT_VOLUME_PREFS,
+  VOLUME_STORAGE_KEY,
+  isVolumeLocked,
+  parseVolumePrefs,
+  probeVolumeSupport,
+  withMuteToggled,
+  withVolume,
+  type VolumePrefs,
+} from '../utils/volume';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 type QueueOptions = { id?: string; album?: string; wrap?: boolean };
@@ -18,6 +28,10 @@ const state = $state({
   duration: 0,
   seekable: false,
   message: '',
+  volume: DEFAULT_VOLUME_PREFS.volume,
+  muted: DEFAULT_VOLUME_PREFS.muted,
+  lastNonZeroVolume: DEFAULT_VOLUME_PREFS.lastNonZeroVolume,
+  volumeControlSupported: false,
 });
 export const player: Readonly<typeof state> = state;
 
@@ -310,11 +324,78 @@ function watchAudioOutput(element: HTMLAudioElement) {
   devices.addEventListener('devicechange', refreshOutput);
 }
 
+function detectVolumeControl(element: HTMLAudioElement): boolean {
+  if (isVolumeLocked(element)) return false;
+  try {
+    const probe = document.createElement('audio');
+    if (isVolumeLocked(probe)) return false;
+    probe.volume = 0.5;
+    if (!Number.isFinite(probe.volume) || Math.abs(probe.volume - 0.5) >= 0.001) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return probeVolumeSupport(element);
+}
+
+function readVolumePrefs(): VolumePrefs {
+  try {
+    return parseVolumePrefs(window.localStorage.getItem(VOLUME_STORAGE_KEY));
+  } catch {
+    return { ...DEFAULT_VOLUME_PREFS };
+  }
+}
+
+function persistVolumePrefs() {
+  try {
+    const { volume, muted, lastNonZeroVolume } = state;
+    window.localStorage.setItem(
+      VOLUME_STORAGE_KEY,
+      JSON.stringify({ volume, muted, lastNonZeroVolume })
+    );
+  } catch {
+    // Blocked or full storage: live volume still works for this session.
+  }
+}
+
+function writeElementVolume(target: HTMLAudioElement, level: number): boolean {
+  if (isVolumeLocked(target)) return false;
+  try {
+    target.volume = level;
+    return Number.isFinite(target.volume) && Math.abs(target.volume - level) <= 0.01;
+  } catch {
+    return false;
+  }
+}
+
+function applyVolume() {
+  if (!audio) return;
+  const shouldMute = state.muted || state.volume === 0;
+  if (shouldMute) {
+    audio.muted = true;
+    if (state.volumeControlSupported && !writeElementVolume(audio, state.volume)) {
+      state.volumeControlSupported = false;
+    }
+    return;
+  }
+  // Set gain BEFORE clearing muted so unmuting / dragging up from zero never bursts at the old gain.
+  if (state.volumeControlSupported && !writeElementVolume(audio, state.volume)) {
+    state.volumeControlSupported = false;
+  }
+  audio.muted = false;
+}
+
 export function attach(element: HTMLAudioElement) {
   if (audio) return;
   audio = element;
   media = navigator.mediaSession;
   audioSession = (navigator as Navigator & { audioSession?: AudioSession }).audioSession;
+
+  // Detect writable volume on the silent unplayed element BEFORE hydration and playback.
+  state.volumeControlSupported = detectVolumeControl(element);
+  Object.assign(state, readVolumePrefs());
+  applyVolume();
 
   element.addEventListener('play', handlePlay);
   element.addEventListener('playing', handlePlaying);
@@ -481,6 +562,38 @@ export function seek(seconds: number) {
   }
   audio.currentTime = nearest;
   syncPosition();
+}
+
+export function setVolume(value: number, options: { commit?: boolean } = {}) {
+  if (!state.volumeControlSupported || typeof value !== 'number' || !Number.isFinite(value)) return;
+  const nextPrefs = withVolume(state, value);
+  if (audio) {
+    if (nextPrefs.muted || nextPrefs.volume === 0) {
+      audio.muted = true;
+      if (!writeElementVolume(audio, nextPrefs.volume)) {
+        state.volumeControlSupported = false;
+        state.muted = true;
+        if (options.commit !== false) persistVolumePrefs();
+        return;
+      }
+    } else if (!writeElementVolume(audio, nextPrefs.volume)) {
+      // Element ignored or rejected the gain write: enter hardware-controls fallback
+      // without unmuting or overwriting saved prefs; explicit toggleMute() is required to unmute.
+      state.volumeControlSupported = false;
+      if (state.muted || state.volume === 0) audio.muted = true;
+      return;
+    } else {
+      audio.muted = false;
+    }
+  }
+  Object.assign(state, nextPrefs);
+  if (options.commit !== false) persistVolumePrefs();
+}
+
+export function toggleMute() {
+  Object.assign(state, withMuteToggled(state));
+  applyVolume();
+  persistVolumePrefs();
 }
 
 export function stop() {
