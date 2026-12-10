@@ -57,7 +57,10 @@
     | 'pencil'
     | 'merge'
     | 'shuffle'
-    | 'clock';
+    | 'clock'
+    | 'volume-mute'
+    | 'volume-low'
+    | 'volume-high';
 
   interface Props {
     name: IconName;
@@ -116,6 +119,9 @@
     question: 'M7.5 9V7.5H8A1.5 1.5 0 0 0 9.5 6v-.1a1.4 1.4 0 0 0-1.4-1.4h-.6A1.5 1.5 0 0 0 6 6m1 4.5h1m-.5 4a7 7 0 1 1 0-14a7 7 0 0 1 0 14Z',
     shuffle: 'M1 3.5h2.5c1.5 0 2.5 1.2 4 4s2.5 4 4 4H14m0 0-2-2m2 2-2 2M1 11.5h2.5c1.1 0 2-.7 3-2.2M14 3.5h-2.5c-1.1 0-2 .7-3 2.2M14 3.5l-2-2m2 2-2 2',
     clock: 'M7.5 3.5v4l2.5 1.5m4.5-1.5a7 7 0 1 1-14 0a7 7 0 0 1 14 0Z',
+    'volume-mute': 'M1.5 5.5v4h2.5l3.5 3v-10l-3.5 3zM10 5.5l4 4m0-4l-4 4',
+    'volume-low': 'M1.5 5.5v4h2.5l3.5 3v-10l-3.5 3zM10 5a3.5 3.5 0 0 1 0 5',
+    'volume-high': 'M1.5 5.5v4h2.5l3.5 3v-10l-3.5 3zM10 5a3.5 3.5 0 0 1 0 5M11.8 3.2a6 6 0 0 1 0 8.6',
   };
 
   const SQUARE_CAP_ICONS = new Set<IconName>([

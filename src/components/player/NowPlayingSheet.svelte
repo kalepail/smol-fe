@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { navigate } from 'astro:transitions/client';
-  import { next, player, previous, seek, setTrackLiked, toggle } from '../../stores/audio.svelte';
+  import { next, player, previous, seek, setTrackLiked, setVolume, toggle, toggleMute } from '../../stores/audio.svelte';
   import { userState } from '../../stores/user.svelte';
   import { mixtapeTrackIds, toggleDraftTrack } from '../../stores/mixtape.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -9,7 +9,7 @@
   import { combineAbortSignals } from '../../utils/pollLoop';
   import Sheet from '../ui/Sheet.svelte';
   import CoverArt from '../ui/CoverArt.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Icon, { type IconName } from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Button from '../ui/Button.svelte';
   import LikeButton from '../ui/LikeButton.svelte';
@@ -45,6 +45,11 @@
   const isInMixtape = $derived(Boolean(track && mixtapeTrackIds.current.has(track.smolId)));
   const isPrivateTrack = $derived(track?.public === 0);
   const lyricBlocks = $derived(lyricsText ? parseLyricBlocks(lyricsText) : []);
+  const mutedOrZero = $derived(player.muted || player.volume <= 0);
+  const volumePercent = $derived(mutedOrZero ? 0 : Math.round(player.volume * 100));
+  const volumeIcon = $derived<IconName>(
+    mutedOrZero ? 'volume-mute' : player.volume < 0.5 ? 'volume-low' : 'volume-high'
+  );
 
   $effect(() => {
     lyricsSmolId;
@@ -286,6 +291,52 @@
         <div class="flex items-center justify-between gap-3 rounded-[var(--radius-control)] bg-danger/15 px-3.5 py-2.5 text-sm text-danger ring-1 ring-inset ring-danger/35">
           <span>{player.message || 'Playback could not continue.'}</span>
           <Button variant="secondary" size="md" onclick={toggle}>Retry</Button>
+        </div>
+      {/if}
+
+      <!-- Volume controls -->
+      {#if player.volumeControlSupported}
+        <div class="flex items-center gap-2">
+          <IconButton
+            label={mutedOrZero ? 'Unmute' : 'Mute'}
+            pressed={mutedOrZero}
+            class={mutedOrZero ? 'text-ink-3 hover:text-ink-1' : ''}
+            onclick={toggleMute}
+          >
+            <Icon name={volumeIcon} size={18} />
+          </IconButton>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={volumePercent}
+            aria-label="Playback volume"
+            aria-valuetext={mutedOrZero ? 'Muted' : `${volumePercent}%`}
+            style={`--volume-pct: ${volumePercent}%`}
+            oninput={(event) => {
+              setVolume(event.currentTarget.valueAsNumber / 100, { commit: false });
+            }}
+            onchange={(event) => {
+              setVolume(event.currentTarget.valueAsNumber / 100);
+            }}
+            class="volume-slider focus-ring h-11 min-w-0 flex-1 cursor-pointer"
+          />
+          <span class="tabular w-9 shrink-0 text-right text-xs text-ink-3" aria-hidden="true">
+            {volumePercent}%
+          </span>
+        </div>
+      {:else}
+        <div class="flex items-center justify-center gap-2">
+          <IconButton
+            label={mutedOrZero ? 'Unmute' : 'Mute'}
+            pressed={mutedOrZero}
+            class={mutedOrZero ? 'text-ink-3 hover:text-ink-1' : ''}
+            onclick={toggleMute}
+          >
+            <Icon name={volumeIcon} size={18} />
+          </IconButton>
+          <span class="text-xs text-ink-3">Use your device’s volume buttons</span>
         </div>
       {/if}
 
