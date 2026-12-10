@@ -71,31 +71,31 @@ test.describe('Self-serve username editing and display', () => {
     const sheet = page.locator('dialog[open]');
     await sheet.getByText('Create account', { exact: true }).click();
     await expect(
-      sheet.getByText('Use 3 to 32 letters, numbers, dots, dashes or underscores.'),
+      sheet.getByText('Use 2 to 32 letters, numbers, spaces, dots, dashes or underscores.'),
     ).toBeVisible();
 
     const input = sheet.getByLabel('Username');
     const submit = sheet.getByRole('button', { name: 'Create account' });
 
     // Too short
-    await input.fill('ab');
+    await input.fill('a');
     await submit.click();
     await expect(sheet.getByRole('alert')).toHaveText(
-      'Use 3 to 32 letters, numbers, dots, dashes or underscores.',
+      'Use 2 to 32 letters, numbers, spaces, dots, dashes or underscores.',
     );
 
-    // Interior space
-    await input.fill('two words');
+    // A character other than letters, numbers, spaces, dots, dashes or underscores
+    await input.fill('two/words');
     await submit.click();
     await expect(sheet.getByRole('alert')).toHaveText(
-      'Use 3 to 32 letters, numbers, dots, dashes or underscores.',
+      'Use 2 to 32 letters, numbers, spaces, dots, dashes or underscores.',
     );
 
     // Punctuation-only
     await input.fill('...');
     await submit.click();
     await expect(sheet.getByRole('alert')).toHaveText(
-      'Use 3 to 32 letters, numbers, dots, dashes or underscores.',
+      'Use 2 to 32 letters, numbers, spaces, dots, dashes or underscores.',
     );
 
     // Reserved name (separator-folded)

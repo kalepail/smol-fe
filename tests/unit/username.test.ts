@@ -28,13 +28,21 @@ import {
 } from '../../src/stores/mixtape/operations.ts';
 import { toMixtapeTrack, toTrack } from '../../src/utils/track.ts';
 
-test('parseUsername accepts valid handles, preserves case, trims outer ASCII spaces, and normalizes NFKC', () => {
+test('parseUsername accepts valid handles, preserves case, trims outer ASCII spaces, collapses inner runs, and normalizes NFKC', () => {
   assert.deepEqual(parseUsername('noot'), { ok: true, username: 'noot' });
   assert.deepEqual(parseUsername('  Alice_01.dev-9  '), { ok: true, username: 'Alice_01.dev-9' });
   assert.deepEqual(parseUsername('a1b'), { ok: true, username: 'a1b' });
   assert.deepEqual(parseUsername('a'.repeat(32)), { ok: true, username: 'a'.repeat(32) });
+  assert.deepEqual(parseUsername('ab'), { ok: true, username: 'ab' });
+  assert.deepEqual(parseUsername('Jane Doe'), { ok: true, username: 'Jane Doe' });
+  assert.deepEqual(parseUsername('  DJ   Pixel  42 '), { ok: true, username: 'DJ Pixel 42' });
+  assert.deepEqual(parseUsername(`${'a'.repeat(16)}     ${'b'.repeat(15)}`), {
+    ok: true,
+    username: `${'a'.repeat(16)} ${'b'.repeat(15)}`,
+  });
   // Fullwidth Latin normalizes via NFKC to ASCII
   assert.deepEqual(parseUsername('Ａｌｉｃｅ'), { ok: true, username: 'Alice' });
+  assert.deepEqual(parseUsername('Ａｌｉｃｅ Ｂ'), { ok: true, username: 'Alice B' });
   assert.equal(usernameProblem('Alice_01'), null);
 });
 
@@ -44,7 +52,8 @@ test('parseUsername rejects non-strings, bounds raw length/bytes, and rejects un
   assert.deepEqual(parseUsername({}), { ok: false, reason: 'type' });
 
   // Length bounds
-  assert.deepEqual(parseUsername('ab'), { ok: false, reason: 'length' });
+  assert.deepEqual(parseUsername('a'), { ok: false, reason: 'length' });
+  assert.deepEqual(parseUsername('  a  '), { ok: false, reason: 'length' });
   assert.deepEqual(parseUsername('   '), { ok: false, reason: 'length' });
   assert.deepEqual(parseUsername('a'.repeat(33)), { ok: false, reason: 'length' });
   assert.deepEqual(parseUsername('a'.repeat(129)), { ok: false, reason: 'length' });
@@ -65,7 +74,8 @@ test('parseUsername rejects non-strings, bounds raw length/bytes, and rejects un
     'alice\u200Bbob', // ZWSP
     '\uFEFFalice', // BOM
     'e\u0301lice', // combining mark
-    'alice bob', // interior space
+    'alice\u3000bob', // ideographic space: only ASCII spaces are allowed
+    '. -', // punctuation and spaces only
     '...', // punctuation-only
     '_-_', // punctuation-only
     'аlice', // Cyrillic 'а'
@@ -97,12 +107,16 @@ test('parseUsername rejects reserved names case-insensitively and across separat
     'unknown',
     'null',
     'undefined',
+    'ad min',
+    'Deleted account',
+    'S M O L',
   ];
   for (const name of reserved) {
     assert.deepEqual(parseUsername(name), { ok: false, reason: 'reserved' }, `expected reserved rejection for ${name}`);
     assert.equal(usernameProblem(name), USERNAME_RESERVED_MESSAGE);
   }
   assert.equal(usernameKey('Deleted_Account'), 'deletedaccount');
+  assert.equal(usernameKey('Deleted Account'), 'deletedaccount');
   assert.equal(displayUsername('  Legacy Name  '), 'Legacy Name');
   assert.equal(displayUsername('   '), null);
   assert.equal(displayUsername(null), null);

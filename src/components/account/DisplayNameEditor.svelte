@@ -158,7 +158,7 @@
         <p role="alert" class="text-xs leading-relaxed text-danger">{inlineProblem}</p>
       {:else if currentIsLegacy}
         <p class="text-xs leading-relaxed text-ink-2">
-          New names use 3 to 32 letters, numbers, dots, dashes or underscores. You won't be able to switch back to your current name.
+          New names use 2 to 32 letters, numbers, spaces, dots, dashes or underscores. You won't be able to switch back to your current name.
         </p>
       {:else}
         <p class="text-xs leading-relaxed text-ink-3">{USERNAME_HINT}</p>
