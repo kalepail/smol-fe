@@ -1,4 +1,4 @@
-import type { MixtapeTrack } from '../types/domain';
+import type { MixtapeSmolData } from '../services/api/mixtapes';
 
 const SITE_ORIGIN = 'https://smol.xyz';
 
@@ -107,13 +107,13 @@ export interface MixtapeStructuredDataInput {
   description?: string | null;
   origin?: string;
   imageUrl?: string | null;
-  tracks: readonly Pick<MixtapeTrack, 'id' | 'title' | 'public'>[];
+  tracks: readonly Pick<MixtapeSmolData, 'Id' | 'Title' | 'Public'>[];
 }
 
-export function getPublicMixtapeTracks<T extends Pick<MixtapeTrack, 'id' | 'title' | 'public'>>(
+export function getPublicMixtapeTracks<T extends Pick<MixtapeSmolData, 'Id' | 'Title' | 'Public'>>(
   tracks: readonly T[]
 ): T[] {
-  return tracks.filter((t) => Boolean(t.id) && t.public !== 0);
+  return tracks.filter((t) => Boolean(t.Id) && t.Public !== 0);
 }
 
 /**
@@ -167,8 +167,8 @@ export function buildMixtapeJsonLd(input: MixtapeStructuredDataInput): Record<st
     schema.track = publicTracks.slice(0, 50).map((t, idx) => ({
       '@type': 'MusicRecording',
       position: idx + 1,
-      name: t.title || 'Untitled song',
-      url: `${origin}/${encodeURIComponent(t.id)}`,
+      name: t.Title || 'Untitled song',
+      url: `${origin}/${encodeURIComponent(t.Id)}`,
     }));
   }
 
