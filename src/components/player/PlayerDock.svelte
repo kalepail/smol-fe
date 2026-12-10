@@ -1,6 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { attach, next, player, previous, seek, setTrackLiked, setVolume, toggle, toggleMute } from '../../stores/audio.svelte';
+  import {
+    attach,
+    next,
+    player,
+    previous,
+    seek,
+    setTrackLiked,
+    setUpNextOpen,
+    setVolume,
+    startRadio,
+    toggle,
+    toggleMute,
+    toggleUpNext,
+  } from '../../stores/audio.svelte';
   import CoverArt from '../ui/CoverArt.svelte';
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -17,6 +30,7 @@
     sheetOpen = true;
   }
   let NowPlayingSheetComp = $state<typeof import('./NowPlayingSheet.svelte').default | null>(null);
+  let UpNextPanelComp = $state<typeof import('./UpNextPanel.svelte').default | null>(null);
   let scrub = $state<{ key: string; seconds: number } | null>(null);
 
   onMount(() => attach(element));
@@ -29,6 +43,14 @@
     }
   });
 
+  $effect(() => {
+    if (player.upNextOpen && !UpNextPanelComp) {
+      void import('./UpNextPanel.svelte').then((mod) => {
+        UpNextPanelComp = mod.default;
+      });
+    }
+  });
+
   const track = $derived(player.track);
   const position = $derived(track && scrub?.key === track.key ? scrub.seconds : player.currentTime);
   const progress = $derived(player.duration > 0 ? Math.min(1, position / player.duration) : 0);
@@ -36,7 +58,13 @@
   const playing = $derived(player.status === 'playing');
   const failed = $derived(player.status === 'error');
   const actionLabel = $derived(failed ? 'Retry' : playing || loading ? 'Pause' : 'Play');
+  const isRadio = $derived(player.mode === 'radio' && Boolean(player.radio));
+  const canStartTrackRadio = $derived(Boolean(track && track.public !== 0));
+  const showEndedRadioOffer = $derived(
+    Boolean(player.endedSingleTrack && !isRadio && canStartTrackRadio && !failed)
+  );
   const hasQueueNav = $derived(player.queue.length > 1);
+  const hasUpNext = $derived(isRadio || player.queue.length > 1);
   const mutedOrZero = $derived(player.muted || player.volume <= 0);
   const volumePercent = $derived(mutedOrZero ? 0 : Math.round(player.volume * 100));
   const volumeIcon = $derived<IconName>(
@@ -70,8 +98,13 @@
             <div class="truncate text-[15px] font-medium leading-tight text-ink-1">
               {track.title}
             </div>
-            <div class="mt-0.5 truncate text-xs text-ink-2">
-              {failed ? player.message : player.status === 'loading' ? 'Loading audio…' : player.buffering ? 'Buffering…' : track.artist || 'SMOL'}
+            <div class="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-2">
+              {#if isRadio}
+                <Icon name="radio" size={12} class="shrink-0 text-ink-3" />
+              {/if}
+              <span class="truncate">
+                {failed ? player.message : player.status === 'loading' ? 'Loading audio…' : player.buffering ? 'Buffering…' : track.artist || 'SMOL'}
+              </span>
             </div>
           </div>
         </button>
@@ -81,12 +114,22 @@
             href={`/${track.smolId}`}
             class="focus-ring flex min-h-11 flex-col justify-center rounded"
           >
-            <span class="block truncate text-sm font-medium text-ink-1 hover:underline">
+            <span class="block truncate text-sm font-medium leading-tight text-ink-1 hover:underline">
               {track.title}
             </span>
-            <span class="block truncate text-xs text-ink-2">
-              {track.artist || 'SMOL'}
-            </span>
+            {#if isRadio && player.radio}
+              <span
+                class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-ink-2"
+                data-dock-radio-caption
+              >
+                <Icon name="radio" size={12} class="shrink-0 text-ink-3" />
+                <span class="truncate">Radio · Based on {player.radio.seed.title}</span>
+              </span>
+            {:else}
+              <span class="block truncate text-xs text-ink-2">
+                {track.artist || 'SMOL'}
+              </span>
+            {/if}
           </a>
         </div>
 
@@ -142,6 +185,16 @@
             <IconButton label="Next track" onclick={next}>
               <Icon name="next" size={18} />
             </IconButton>
+          {:else if showEndedRadioOffer}
+            <button
+              type="button"
+              onclick={() => startRadio(track)}
+              data-dock-keep-going
+              class="focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-xs font-medium text-ink-1 ring-1 ring-inset ring-line-strong hover:bg-surface-3/80"
+            >
+              <Icon name="radio" size={14} />
+              <span>Keep going</span>
+            </button>
           {/if}
         </div>
 
@@ -206,6 +259,28 @@
             />
           {/if}
         </div>
+        {#if canStartTrackRadio}
+          <div class="hidden @[740px]:inline-flex">
+            <IconButton
+              label={isRadio && player.radio?.seed.id === track.smolId ? 'Radio active, open Up Next' : 'Start Radio from this song'}
+              pressed={isRadio && player.radio?.seed.id === track.smolId}
+              class={isRadio ? 'text-ink-1' : ''}
+              onclick={() => startRadio(track)}
+            >
+              <Icon name="radio" size={18} />
+            </IconButton>
+          </div>
+        {/if}
+        {#if hasUpNext}
+          <IconButton
+            label="Up Next"
+            pressed={player.upNextOpen}
+            class={player.upNextOpen ? 'bg-surface-3 text-ink-1' : ''}
+            onclick={toggleUpNext}
+          >
+            <Icon name="queue" size={18} />
+          </IconButton>
+        {/if}
         <IconButton label="Lyrics" onclick={() => openSheet(true)}>
           <Icon name="lyrics" size={18} />
         </IconButton>
@@ -238,6 +313,10 @@
 
 {#if NowPlayingSheetComp}
   <NowPlayingSheetComp open={sheetOpen} initialLyricsOpen={openWithLyrics} onClose={() => { sheetOpen = false; openWithLyrics = false; }} />
+{/if}
+
+{#if UpNextPanelComp}
+  <UpNextPanelComp open={player.upNextOpen} onClose={() => setUpNextOpen(false)} />
 {/if}
 
 <!-- Single persistent audio element for the entire application -->

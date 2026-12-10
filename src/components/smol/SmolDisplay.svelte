@@ -3,7 +3,7 @@
   import { songSafety } from '../../utils/songSafety';
   import { navigate } from 'astro:transitions/client';
   import type { MusicProvider, Smol, SmolDetailResponse } from '../../types/domain';
-  import { player, playQueue, setTrackLiked, toggle, updateTrack } from '../../stores/audio.svelte';
+  import { player, playQueue, setTrackLiked, startRadio, toggle, updateTrack } from '../../stores/audio.svelte';
   import { userState } from '../../stores/user.svelte';
   import { mixtapeTrackIds, toggleDraftTrack } from '../../stores/mixtape.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -226,6 +226,15 @@
   const canAddToMixtape = $derived(
     Boolean(userState.contractId && isPublished && !isPrivate && !isRestricted)
   );
+  const canStartRadio = $derived(
+    Boolean(activeSongTrack && isPublished && !isPrivate && !isRestricted && !failed && !showGenerationLoader)
+  );
+  const isSeedRadioActive = $derived(
+    Boolean(id && player.mode === 'radio' && player.radio?.seed.id === id)
+  );
+  const isSeedRadioLoading = $derived(
+    Boolean(isSeedRadioActive && player.radio?.loading)
+  );
   // D5: Private unminted songs require publishing first (owners get a "Publish to mint" card; visitors don't see Mint on private songs).
   const showCollectibleSection = $derived(
     !failed &&
@@ -260,6 +269,11 @@
   function handlePrimaryPlay() {
     if (!activeSongTrack) return;
     playTake(activeSongTrack);
+  }
+
+  function handleStartRadio() {
+    if (!activeSongTrack || !canStartRadio) return;
+    startRadio(activeSongTrack);
   }
 
   function handleLikeChanged(nextLiked: boolean) {
@@ -478,15 +492,15 @@
         {/if}
       </header>
 
-      <!-- S1: Single-row action bar down to 320px (Add to mixtape & Share live in More below sm; Lyrics label hides below 360px) -->
+      <!-- S1: Single-row action bar down to 320px (Lyrics moves into More below 375px so Play + Radio stay labeled) -->
       {#if showActionRow}
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2" data-song-actions>
+        <div class="flex flex-wrap items-center gap-1.5 lg:gap-2" data-song-actions>
           {#if activeSongTrack}
             <Button
               variant="primary"
               disabled={!player.ready}
               onclick={handlePrimaryPlay}
-              class="min-w-[96px] rounded-full px-4 min-[360px]:min-w-[104px] sm:min-w-[136px] sm:px-6"
+              class="rounded-full !gap-1.5 !px-3 min-[375px]:!gap-2 min-[375px]:!px-4 lg:min-w-[124px] lg:!px-6"
             >
               {#if isSongPlaying}
                 <Icon name="pause" size={18} />
@@ -498,17 +512,46 @@
             </Button>
           {/if}
 
-          {#if hasLyrics}
+          {#if canStartRadio}
             <Button
               variant="secondary"
-              size="md"
-              title="Lyrics"
-              class="min-w-11 rounded-full px-3 min-[360px]:px-3.5 sm:px-4"
-              onclick={() => (lyricsOpen = true)}
+              disabled={!player.ready}
+              aria-label={isSeedRadioActive ? 'Radio active, open Up Next' : 'Start Radio'}
+              aria-pressed={isSeedRadioActive}
+              title={isSeedRadioActive ? 'Radio active · Open Up Next' : 'Start a More Like This Radio station'}
+              onclick={handleStartRadio}
+              class={`rounded-full !gap-1.5 !px-3 min-[375px]:!gap-2 min-[375px]:!px-3.5 lg:!px-5 ${
+                isSeedRadioActive
+                  ? '!bg-surface-3 !text-ink-1 !ring-ink-2/40'
+                  : ''
+              }`}
             >
-              <Icon name="lyrics" size={18} />
-              <span class="sr-only min-[360px]:not-sr-only">Lyrics</span>
+              {#if isSeedRadioLoading}
+                <Loader classNames="size-4" textColor="text-ink-1" />
+              {:else}
+                <Icon
+                  name="radio"
+                  size={17}
+                  class={isSeedRadioActive ? 'motion-safe:animate-pulse' : ''}
+                />
+              {/if}
+              <span>Radio</span>
             </Button>
+          {/if}
+
+          {#if hasLyrics}
+            <div class="hidden min-[375px]:inline-flex">
+              <Button
+                variant="secondary"
+                size="md"
+                title="Lyrics"
+                class="min-w-11 rounded-full !px-2.5 lg:!px-4"
+                onclick={() => (lyricsOpen = true)}
+              >
+                <Icon name="lyrics" size={18} />
+                <span class="sr-only lg:not-sr-only">Lyrics</span>
+              </Button>
+            </div>
           {/if}
 
           {#if d1?.Id}
@@ -754,6 +797,20 @@
       >
         <Icon name={d1?.Public ? 'lock' : 'globe'} size={18} class="text-ink-2" />
         <span>{d1?.Public ? 'Make private' : 'Publish to feed'}</span>
+      </button>
+    {/if}
+
+    {#if hasLyrics}
+      <button
+        type="button"
+        onclick={() => {
+          moreOpen = false;
+          lyricsOpen = true;
+        }}
+        class="focus-ring flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm font-medium text-ink-1 hover:bg-white/5 min-[375px]:hidden"
+      >
+        <Icon name="lyrics" size={18} class="text-ink-2" />
+        <span>Lyrics</span>
       </button>
     {/if}
 

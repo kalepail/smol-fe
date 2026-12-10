@@ -721,7 +721,10 @@
   />
 
   {#if d1?.Public === 1 && kv_do?.nsfw?.safe !== false}
-    <SimilarSmols {id} />
+    <SimilarSmols
+      {id}
+      seedSmol={id ? { ...d1, Id: id, Title: kv_do?.lyrics?.title || d1.Title, Liked: liked } : null}
+    />
   {/if}
 {/if}
 
