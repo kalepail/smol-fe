@@ -5,6 +5,12 @@ import Layout from '../../layouts/Layout.astro';
 import { parseMixtapeNotFound, toMixtapeDetail, type ApiMixtapeDetail } from '../../services/api/mixtapes';
 import { serverApiFetch, serverApiFetchResult, sessionSubject } from '../../services/api/ssr';
 import type { ApiOwnedMixtape } from '../../services/api/mixtapes';
+import {
+  buildMixtapeJsonLd,
+  getPublicMixtapeTracks,
+  mixtapeMetaDescription,
+  serializeJsonLd,
+} from '../../utils/structuredData';
 
 const { id } = Astro.params;
 const result = id
@@ -43,11 +49,32 @@ const ssrOwnerCallout = verifiedOwner && noindex;
 const kalePageOwner = !initialNotFound;
 const noop = () => {};
 const title = initialData ? initialData.title : 'Mixtape not found';
-const description = initialData?.description || 'Smol art onchain';
+const publicTracks = initialData && !noindex ? getPublicMixtapeTracks(initialData.tracks) : [];
+const description = mixtapeMetaDescription(
+  initialData
+    ? {
+        title: initialData.title,
+        description: initialData.description,
+        publicTrackCount: publicTracks.length,
+      }
+    : null
+);
 const image_url = initialData?.coverUrls[0] ?? null;
+const indexableMixtape = Boolean(id && initialData && !noindex);
+const mixtapeSchema = indexableMixtape
+  ? buildMixtapeJsonLd({
+      id: id!,
+      origin: Astro.url.origin,
+      title: initialData!.title,
+      description: initialData!.description,
+      imageUrl: image_url ? `${image_url}?scale=16` : null,
+      tracks: publicTracks,
+    })
+  : null;
 ---
 
 <Layout {title} {description} {image_url} {noindex}>
+  {mixtapeSchema && <script slot="head" type="application/ld+json" set:html={serializeJsonLd(mixtapeSchema)} />}
   {ssrOwnerCallout && initialData && (
     <div data-ssr-owner-callout inert class="app-container pt-6 sm:pt-8">
       <MixtapeOwnerCallout mixtape={initialData} onEdit={noop} onAddSongs={noop} onMerge={noop} onDelete={noop} />
@@ -55,4 +82,27 @@ const image_url = initialData?.coverUrls[0] ?? null;
   )}
   {kalePageOwner && <template data-kale-page-owner></template>}
   <MixtapeDetailView id={id ?? ''} {initialData} {initialNotFound} {verifiedOwner} client:only="svelte" />
+  {indexableMixtape && (
+    <noscript>
+      <article class="app-container py-8">
+        <h1 class="text-2xl font-semibold text-ink-1">{title}</h1>
+        <p class="mt-2 text-sm text-ink-2">{description}</p>
+        {publicTracks.length > 0 && (
+          <ol class="mt-4 list-decimal space-y-1 pl-5 text-sm text-ink-1">
+            {publicTracks.slice(0, 50).map((track) => (
+              <li>
+                <a href={`/${encodeURIComponent(track.id)}`} class="underline">
+                  {track.title || 'Untitled song'}
+                </a>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p class="mt-4 text-sm text-ink-2">
+          Enable JavaScript to play this mixtape, or browse <a href="/mixtapes" class="underline">all mixtapes</a> and{' '}
+          <a href="/" class="underline">SMOL songs</a>.
+        </p>
+      </article>
+    </noscript>
+  )}
 </Layout>
