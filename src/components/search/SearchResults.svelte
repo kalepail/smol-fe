@@ -100,7 +100,14 @@
     return (url.searchParams.get('q') ?? '').trim();
   }
 
+  let activeController: AbortController | null = null;
+  let fetchSeq = 0;
+
   async function loadResults() {
+    const seq = ++fetchSeq;
+    activeController?.abort();
+    activeController = null;
+
     query = readQueryFromLocation();
     inputQuery = query;
     recents = loadRecents();
@@ -116,11 +123,16 @@
     loading = true;
     error = null;
 
+    const controller = new AbortController();
+    activeController = controller;
+
     try {
       const [searchResponse, likedIds] = await Promise.all([
-        searchSmols({ query, limit: 24 }),
-        userState.contractId ? fetchLikedSmols().catch(() => [] as string[]) : Promise.resolve([]),
+        searchSmols({ query, limit: 20, signal: controller.signal }),
+        userState.contractId ? fetchLikedSmols(controller.signal).catch(() => [] as string[]) : Promise.resolve([]),
       ]);
+
+      if (controller.signal.aborted || seq !== fetchSeq) return;
 
       const likedIdSet = new Set(likedIds);
       results = (searchResponse.results ?? []).map((smol) => ({
@@ -128,10 +140,13 @@
         Liked: likedIdSet.has(smol.Id),
       }));
     } catch (err) {
+      if (controller.signal.aborted || seq !== fetchSeq) return;
       error = err instanceof Error ? err.message : 'Could not load search results.';
       results = [];
     } finally {
-      loading = false;
+      if (!controller.signal.aborted && seq === fetchSeq) {
+        loading = false;
+      }
     }
   }
 
@@ -145,9 +160,6 @@
 
   onMount(() => {
     void loadResults();
-    const handlePageLoad = () => {
-      void loadResults();
-    };
     const handleExternalLike = (event: Event) => {
       const detail = (event as CustomEvent<{ smolId: string; liked: boolean }>).detail;
       if (!detail) return;
@@ -166,11 +178,11 @@
         }
       }
     };
-    document.addEventListener('astro:page-load', handlePageLoad);
     window.addEventListener('smol:like-changed', handleExternalLike);
     window.addEventListener('smol:username-changed', handleUsernameChanged);
     return () => {
-      document.removeEventListener('astro:page-load', handlePageLoad);
+      activeController?.abort();
+      activeController = null;
       window.removeEventListener('smol:like-changed', handleExternalLike);
       window.removeEventListener('smol:username-changed', handleUsernameChanged);
     };

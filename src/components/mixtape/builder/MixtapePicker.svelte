@@ -71,7 +71,7 @@
     loading = true;
     error = null;
     try {
-      const response = await searchSmols({ query: trimmed, limit: 24 });
+      const response = await searchSmols({ query: trimmed, limit: 20 });
       if (seq !== fetchSeq) return;
       items = (response.results ?? []).map((item) => ({
         ...item,
