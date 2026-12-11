@@ -48,6 +48,28 @@ test('beforeDispatch runs after Turnstile resolves and in the same tick as the P
   assert.equal((h.sent[0].init?.headers as Record<string, string>)['X-Turnstile-Response'], 'tok');
 });
 
+test('single-use Turnstile token is cleared before the relay response settles', async () => {
+  let cleared = 0;
+  let releaseResponse!: (res: Response) => void;
+  const responsePromise = new Promise<Response>((r) => (releaseResponse = r));
+
+  const done = relayXdr({
+    xdr: 'AAAA',
+    relayerUrl: 'https://relay.test',
+    getToken: async () => 'single-use-tok',
+    clearToken: () => {
+      cleared++;
+    },
+    fetchImpl: () => responsePromise,
+  });
+
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(cleared, 1, 'token must already be consumed while POST is still in flight');
+  releaseResponse(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  assert.deepEqual(await done, { ok: true });
+  assert.equal(cleared, 1, 'clearToken must not be called twice');
+});
+
 test('a session change during Turnstile → beforeDispatch throws → ZERO relay POST, token kept', async () => {
   const h = harness();
   let session = 'A';

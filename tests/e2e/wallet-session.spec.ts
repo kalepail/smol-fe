@@ -168,27 +168,67 @@ async function trackRelayer(page: Page, status = 500) {
   return relayed;
 }
 
-/** Cloudflare Turnstile stand-in: the challenge stays open until `window.__turnstile.release()`. */
-async function installHeldTurnstile(page: Page) {
-  await page.route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\//, (route) =>
-    route.fulfill({
+/**
+ * Cloudflare Turnstile stand-in that mirrors the real api.js contract:
+ * - requires `?render=explicit&onload=<fn>` and invokes `window[<fn>]()` once ready
+ * - throws Cloudflare's real error if `turnstile.ready()` is called on an async/defer script
+ * - holds the challenge open until `window.__turnstile.release()`
+ */
+async function installHeldTurnstile(page: Page, opts: { holdOnload?: boolean; failFirstLoad?: boolean } = {}) {
+  let requests = 0;
+  await page.route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\//, (route) => {
+    requests++;
+    if (opts.failFirstLoad && requests === 1) {
+      return route.abort('failed');
+    }
+    const url = new URL(route.request().url());
+    const onloadName = url.searchParams.get('onload');
+    const renderMode = url.searchParams.get('render');
+    return route.fulfill({
       contentType: 'application/javascript',
       body: `(() => {
-        const t = { rendered: 0, release: null };
+        const script = document.currentScript;
+        const hasAsyncOrDefer = Boolean(script && (script.async || script.defer));
+        const t = {
+          rendered: 0,
+          removed: [],
+          readyCalls: 0,
+          renderMode: ${JSON.stringify(renderMode)},
+          onloadName: ${JSON.stringify(onloadName)},
+          fireOnload: null,
+          release: null,
+        };
         window.__turnstile = t;
         window.turnstile = {
-          ready(cb) { cb(); },
-          render(_el, opts) {
+          ready(cb) {
+            t.readyCalls++;
+            if (hasAsyncOrDefer) {
+              throw new Error('[Cloudflare Turnstile] Remove async/defer from the Turnstile api.js script tag before using turnstile.ready()..');
+            }
+            cb();
+          },
+          render(_el, renderOpts) {
             t.rendered++;
-            t.release = () => opts.callback('e2e-turnstile-token');
-            return 'e2e-widget';
+            const id = 'e2e-widget-' + t.rendered;
+            t.release = () => renderOpts.callback('e2e-turnstile-token-' + t.rendered);
+            return id;
           },
           reset() {},
-          remove() {},
+          remove(id) {
+            t.removed.push(id);
+          },
         };
+        const invokeOnload = () => {
+          const fn = ${JSON.stringify(onloadName)} && window[${JSON.stringify(onloadName)}];
+          if (typeof fn === 'function') fn();
+        };
+        t.fireOnload = invokeOnload;
+        if (!${JSON.stringify(Boolean(opts.holdOnload))}) {
+          setTimeout(invokeOnload, 0);
+        }
       })();`,
-    })
-  );
+    });
+  });
 }
 const turnstileRendered = (page: Page) =>
   page.evaluate(() => (window as unknown as { __turnstile?: { rendered: number } }).__turnstile?.rendered ?? 0);
@@ -369,4 +409,163 @@ test('batch mint: session change during onBeforeSubmit → ZERO POST /mint, "not
   expect(result).toMatchObject({ name: 'WalletActionSupersededError', error: ACTION_SUPERSEDED_UNSENT_COPY });
   await page.waitForTimeout(300);
   expect(mints, 'ZERO mint POST').toEqual([]);
+});
+
+test('Turnstile explicit loader waits for onload without ready(), retries after load failure, and cleans up edge cases', async ({
+  page,
+}) => {
+  await installHeldTurnstile(page, { holdOnload: true, failFirstLoad: true });
+  await page.goto('/');
+
+  // 1) First script load fails → rejects cleanly, clears callback & failed tag, then retry succeeds
+  //    and waits for the held onload callback before calling render() (zero ready() calls).
+  const loadAndRetry = await page.evaluate(async () => {
+    const mod = await import(/* @vite-ignore */ String('/src/stores/turnstile.svelte.ts'));
+    mod.clearTurnstileToken();
+
+    let firstError: string | null = null;
+    try {
+      await mod.ensureTurnstileToken();
+    } catch (err) {
+      firstError = err instanceof Error ? err.message : String(err);
+    }
+    const failedScriptCount = document.querySelectorAll('script[src*="challenges.cloudflare.com/turnstile"]').length;
+
+    const pending = mod.ensureTurnstileToken();
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline && !(window as unknown as { __turnstile?: { fireOnload: (() => void) | null } }).__turnstile?.fireOnload) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const state = (
+      window as unknown as {
+        __turnstile: {
+          rendered: number;
+          readyCalls: number;
+          renderMode: string | null;
+          onloadName: string | null;
+          fireOnload: (() => void) | null;
+          release: (() => void) | null;
+        };
+      }
+    ).__turnstile;
+    if (!state?.fireOnload) throw new Error('Turnstile mock script did not load on retry');
+
+    // window.turnstile is defined now, but onload has NOT fired yet → must NOT render yet.
+    await new Promise((r) => setTimeout(r, 25));
+    const renderedBeforeOnload = state.rendered;
+
+    state.fireOnload();
+    const renderDeadline = Date.now() + 5_000;
+    while (Date.now() < renderDeadline && !state.release) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    if (!state.release) throw new Error('Turnstile render did not run after onload fired');
+
+    state.release();
+    const token = await pending;
+    return {
+      firstError,
+      failedScriptCount,
+      renderedBeforeOnload,
+      token,
+      readyCalls: state.readyCalls,
+      rendered: state.rendered,
+      renderMode: state.renderMode,
+      onloadName: state.onloadName,
+      callbackCleanedUp: state.onloadName ? !(state.onloadName in window) : false,
+      hostRemaining: document.getElementById('smol-turnstile-host') !== null,
+    };
+  });
+
+  expect(loadAndRetry).toEqual({
+    firstError: 'Failed to load Turnstile verification script.',
+    failedScriptCount: 0,
+    renderedBeforeOnload: 0,
+    token: 'e2e-turnstile-token-1',
+    readyCalls: 0,
+    rendered: 1,
+    renderMode: 'explicit',
+    onloadName: '__smolTurnstileOnload',
+    callbackCleanedUp: true,
+    hostRemaining: false,
+  });
+
+  // 2) Overlapping calls cancel the earlier attempt without tearing down the newer widget;
+  //    astro:before-swap cancels an active challenge cleanly.
+  const lifecycle = await page.evaluate(async () => {
+    const mod = await import(/* @vite-ignore */ String('/src/stores/turnstile.svelte.ts'));
+    mod.clearTurnstileToken();
+
+    const first = mod.ensureTurnstileToken().then(
+      () => 'resolved',
+      (e: unknown) => (e instanceof Error ? e.message : String(e))
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    const second = mod.ensureTurnstileToken();
+    const firstResult = await first;
+    await new Promise((r) => setTimeout(r, 10));
+    const state = (window as unknown as { __turnstile: { release: (() => void) | null } }).__turnstile;
+    state.release!();
+    const secondToken = await second;
+
+    mod.clearTurnstileToken();
+    const swapped = mod.ensureTurnstileToken().then(
+      () => 'resolved',
+      (e: unknown) => (e instanceof Error ? e.message : String(e))
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    document.dispatchEvent(new Event('astro:before-swap'));
+    const swapResult = await swapped;
+
+    return {
+      firstResult,
+      secondToken,
+      swapResult,
+      hostRemaining: document.getElementById('smol-turnstile-host') !== null,
+    };
+  });
+
+  expect(lifecycle).toEqual({
+    firstResult: 'Verification superseded by a newer request.',
+    secondToken: 'e2e-turnstile-token-3',
+    swapResult: 'Verification cancelled.',
+    hostRemaining: false,
+  });
+
+  // 3) Falsy render id and synchronous render throw both reject and clean up the host.
+  const errorCleanup = await page.evaluate(async () => {
+    const mod = await import(/* @vite-ignore */ String('/src/stores/turnstile.svelte.ts'));
+    const api = (window as unknown as { turnstile: { render: () => string | undefined } }).turnstile;
+
+    mod.clearTurnstileToken();
+    api.render = () => undefined;
+    let falsyError: string | null = null;
+    try {
+      await mod.ensureTurnstileToken();
+    } catch (err) {
+      falsyError = err instanceof Error ? err.message : String(err);
+    }
+    const hostAfterFalsy = document.getElementById('smol-turnstile-host') !== null;
+
+    mod.clearTurnstileToken();
+    api.render = () => {
+      throw new Error('Synthetic render failure');
+    };
+    let throwError: string | null = null;
+    try {
+      await mod.ensureTurnstileToken();
+    } catch (err) {
+      throwError = err instanceof Error ? err.message : String(err);
+    }
+    const hostAfterThrow = document.getElementById('smol-turnstile-host') !== null;
+
+    return { falsyError, hostAfterFalsy, throwError, hostAfterThrow };
+  });
+
+  expect(errorCleanup).toEqual({
+    falsyError: 'Verification widget failed to initialize.',
+    hostAfterFalsy: false,
+    throwError: 'Synthetic render failure',
+    hostAfterThrow: false,
+  });
 });

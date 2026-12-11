@@ -80,6 +80,7 @@ export async function relayXdr(params: RelayParams): Promise<unknown> {
   }
 
   let preDispatch = true;
+  let tokenCleared = false;
   let response: Response;
   try {
     const token = await params.getToken();
@@ -90,15 +91,19 @@ export async function relayXdr(params: RelayParams): Promise<unknown> {
       signal: AbortSignal.timeout(30_000),
     };
 
-    // No await between the guard and the POST.
+    // No await between the guard and the POST. Consume the single-use token
+    // immediately after initiating fetch so a concurrent relay cannot reuse it.
     runDispatchGuard(params.beforeDispatch);
     preDispatch = false;
-    response = await (params.fetchImpl ?? fetch)(relayerUrl, request);
+    const pendingResponse = (params.fetchImpl ?? fetch)(relayerUrl, request);
+    tokenCleared = true;
+    params.clearToken();
+    response = await pendingResponse;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : 'Could not submit to the relayer';
     throw new RelayError(message, { preDispatch, cause });
   } finally {
-    if (!preDispatch) params.clearToken();
+    if (!preDispatch && !tokenCleared) params.clearToken();
   }
 
   if (!response.ok) {
