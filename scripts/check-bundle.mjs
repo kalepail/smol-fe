@@ -343,12 +343,34 @@ if (sdkVersions.size > 1) {
   );
 }
 
-// 8. Generated Workers + Static Assets config (scripts/check-worker-config.mjs).
+// 8. Generated Workers + Static Assets config (scripts/check-worker-config.mjs) and
+//    baked client PUBLIC_* parity (guards against stale local .env overriding wrangler.jsonc).
 {
   const worker = checkWorkerConfig();
   console.log('');
   for (const line of worker.summary) console.log(line);
   failures.push(...worker.failures);
+
+  const wranglerJsonPath = join(ROOT, 'dist', 'server', 'wrangler.json');
+  try {
+    const workerVars = JSON.parse(readFileSync(wranglerJsonPath, 'utf8')).vars ?? {};
+    const walletText = walletEntries.map((file) => contents.get(file) ?? '').join('\n');
+    for (const key of ['PUBLIC_TURNSTILE_SITE_KEY', 'PUBLIC_RELAYER_URL']) {
+      const expected = workerVars[key];
+      if (typeof expected === 'string' && expected.length > 0 && !walletText.includes(expected)) {
+        failures.push(
+          `Built passkey-kit chunk does not match dist/server/wrangler.json ${key} (${expected}) — check local .env overrides.`
+        );
+      }
+    }
+    for (const [file, text] of contents) {
+      if (text.includes('your_turnstile_site_key')) {
+        failures.push(`Placeholder Turnstile site key found in dist/client/_astro/${file} — check local .env.`);
+      }
+    }
+  } catch {
+    // Missing/invalid wrangler.json is already reported by checkWorkerConfig().
+  }
 }
 
 if (warnings.length > 0) {
