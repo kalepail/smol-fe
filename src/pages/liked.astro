@@ -3,6 +3,6 @@ import Home from '../components/Home.svelte';
 import Layout from '../layouts/Layout.astro';
 ---
 
-<Layout title="Liked">
+<Layout title="Liked" noindex>
   <Home endpoint="liked" heading="Liked" emptyTitle="No liked songs yet" client:only="svelte" />
 </Layout>

@@ -4,10 +4,32 @@ import {
   buildMixtapeJsonLd,
   buildMixtapesIndexJsonLd,
   buildSongJsonLd,
+  canonicalUrl,
   dedupeStyleTags,
+  getMixtapeDiscovery,
   mixtapeMetaDescription,
   serializeJsonLd,
 } from '../../src/utils/structuredData.ts';
+
+test('canonical metadata pins HTTPS and preserves path identity without changing the request', () => {
+  for (const [path, expected] of [
+    ['/?utm_source=mail#section', '/'],
+    ['/about///?ref=feed&utm_medium=email', '/about'],
+    ['/song?trade=1&playlist=arcade&extra=1', '/song'],
+    ['/mixtapes/abc/?merged=1', '/mixtapes/abc'],
+    ['/mixtapes?view=yours', '/mixtapes'],
+    ['/created?q=personal', '/created'],
+    ['/playlist/Foo%2FBar%20Mix/', '/playlist/Foo%2FBar%20Mix'],
+    ['//other.example/path/', '//other.example/path'],
+    ['/search/?q=R%26B+hits&ref=feed', '/search?q=R%26B+hits'],
+    ['/search?q=folk&utm_campaign=winter', '/search?q=folk'],
+  ]) {
+    const url = new URL(`http://preview.example:4321${path}`);
+    const before = url.href;
+    assert.equal(canonicalUrl(url), `https://smol.xyz${expected}`);
+    assert.equal(url.href, before);
+  }
+});
 
 test('serializeJsonLd escapes script-breaking characters', () => {
   const out = serializeJsonLd({ name: '</script><img onerror=alert(1)> & \u2028\u2029' });
@@ -89,6 +111,33 @@ test('mixtapeMetaDescription replaces legacy fallback copy cleanly', () => {
     mixtapeMetaDescription({ title: 'Empty', description: null, publicTrackCount: 0 }).includes('art onchain'),
     false
   );
+});
+
+test('mixtape discovery requires explicit public visibility even with public tracks', () => {
+  const tracks = [{ Id: 'song', Title: 'Song', Address: 'GABC', Public: 1 }];
+  assert.equal(getMixtapeDiscovery(null, ''), null);
+  assert.equal(getMixtapeDiscovery({ tracks }, ''), null);
+  assert.equal(getMixtapeDiscovery({ tracks, visibility: 'owner' }, ''), null);
+  assert.deepEqual(getMixtapeDiscovery({ tracks: [], visibility: 'public' }, ''), { tracks: [], imageUrl: null });
+});
+
+test('only numeric Public = 1 with an id can supply a cover, noscript link or JSON-LD track', () => {
+  const song = { Id: 'song', Title: 'Song', Address: 'GABC', Public: 1 };
+  const tracks = [
+    ...[0, null, undefined, '0', '1', true, 2, -1].map((Public) => ({ ...song, Id: 'excluded', Public })),
+    { Id: 'missing', Title: 'Missing flag', Address: 'GABC' },
+    { ...song, Id: '' },
+    song,
+  ] as (typeof song)[];
+  const detail = { visibility: 'public' as const, tracks };
+  const discovery = getMixtapeDiscovery(detail, 'https://api.smol.xyz');
+  assert.deepEqual(discovery, { tracks: [song], imageUrl: 'https://api.smol.xyz/image/song.png' });
+  assert.equal(detail.tracks[0].Id, 'excluded', 'playback keeps the original track list');
+  const schema = buildMixtapeJsonLd({ id: 'mix', title: 'Mix', tracks });
+  assert.equal(schema.numTracks, 1);
+  assert.deepEqual(schema.track, [
+    { '@type': 'MusicRecording', position: 1, name: 'Song', url: 'https://smol.xyz/song' },
+  ]);
 });
 
 test('buildMixtapeJsonLd emits MusicPlaylist with public tracks only', () => {

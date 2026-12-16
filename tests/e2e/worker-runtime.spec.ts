@@ -1,7 +1,7 @@
 // Built-Worker smoke test (playwright.worker.config.ts only; `pnpm test:e2e` ignores this file):
 // the production `astro build` in workerd, Workers Static Assets + public/_headers, and SSR data
 // over the real SMOL_API service binding (stubbed smol-workflow -> tests/fixtures/api.mjs).
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const FIXTURE_API = 'http://127.0.0.1:4339';
@@ -34,6 +34,9 @@ async function browserApiCalls(page: Page): Promise<string[]> {
 test('/ is full SSR HTML; hashed /_astro JS is served immutable by Static Assets', async ({ request }) => {
   const home = await request.get('/');
   expect(home.status()).toBe(200);
+  expect(home.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  expect(home.headers()['x-content-type-options']).toBe('nosniff');
+  expect(home.headers()['content-type']).toContain('text/html');
   expect(home.headers()['content-security-policy']).toContain("frame-ancestors 'self'");
   const html = await home.text();
   expect(html).toMatch(/^<!DOCTYPE html>/i);
@@ -44,6 +47,7 @@ test('/ is full SSR HTML; hashed /_astro JS is served immutable by Static Assets
   for (const script of scripts) {
     const asset = await request.get(script);
     expect(asset.status(), script).toBe(200);
+    expect(asset.headers()['content-type'], script).toContain('javascript');
     expect(asset.headers()['cache-control'], script).toContain('immutable');
   }
 });
@@ -84,10 +88,13 @@ test('AASA serves both credential apps and the iOS Universal Links rules', async
 
 test('song and mixtape SSR go through the SMOL_API binding; unknown songs are real 404s', async ({ request }) => {
   const before = (await bindingRequests(request)).length;
-  const songRes = await request.get(PUBLIC_SONG);
+  const songRes = await request.get(`${PUBLIC_SONG}?trade=1&playlist=arcade&utm_source=test`, { maxRedirects: 0 });
   expect(songRes.status()).toBe(200);
   expect(songRes.headers()['content-security-policy']).toContain("frame-ancestors 'self'");
   const songHtml = await songRes.text();
+  expect(songHtml).toContain(`<link rel="canonical" href="https://smol.xyz${PUBLIC_SONG}"`);
+  expect(songHtml).toContain(`<meta property="og:url" content="https://smol.xyz${PUBLIC_SONG}"`);
+  expect(songHtml).toContain(`<meta name="twitter:url" content="https://smol.xyz${PUBLIC_SONG}"`);
   expect(songHtml).toContain('<meta property="og:site_name" content="SMOL"');
   expect(songHtml).toContain('<meta property="og:type" content="video.other"');
   expect(songHtml).toContain('<meta property="og:title" content="Neon Arcade Runner"');
@@ -150,6 +157,8 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
   const songUrl = `http://127.0.0.1:4331${PUBLIC_SONG}`;
   const oembedRes = await request.get(`/oembed?url=${encodeURIComponent(songUrl)}`);
   expect(oembedRes.status()).toBe(200);
+  expect(oembedRes.headers()['x-content-type-options']).toBe('nosniff');
+  expect(oembedRes.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
   expect(oembedRes.headers()['content-type']).toContain('application/json');
   expect(oembedRes.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   expect(oembedRes.headers()['access-control-allow-origin']).toBe('*');
@@ -185,6 +194,9 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
 
   const embedRes = await request.get(`/embed${PUBLIC_SONG}`);
   expect(embedRes.status()).toBe(200);
+  expect(embedRes.headers()['x-content-type-options']).toBe('nosniff');
+  expect(embedRes.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  expect(embedRes.headers()['x-frame-options']).toBeUndefined();
   expect(embedRes.headers()['content-security-policy']).toContain("default-src 'none'");
   expect(embedRes.headers()['content-security-policy']).toContain('frame-ancestors *');
   expect(embedRes.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
@@ -205,6 +217,25 @@ test('/oembed and /embed/:id serve frameable player embeds, obey size bounds, an
   const missingHtml = await missingEmbed.text();
   expect(missingHtml).toContain('<title>SMOL</title>');
   expect(missingHtml).toContain('<meta name="robots" content="noindex, nofollow"');
+});
+
+test('an external oEmbed consumer can play audio in the iframe', async ({ page, request, baseURL }) => {
+  const url = new URL(PUBLIC_SONG, baseURL).href;
+  const { html } = await (await request.get('/oembed', { params: { url } })).json();
+  // Navigate to a real local origin on a different port so Chrome allows the local Worker iframe.
+  await page.goto(`${FIXTURE_API}/__ready`);
+  await browserApiCalls(page);
+  const tone = readFileSync(new URL('../fixtures/tone.mp3', import.meta.url));
+  await page.route('https://api.smol.xyz/song/*.mp3', (route) => route.fulfill({
+    status: 206,
+    contentType: 'audio/mpeg',
+    headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes 0-${tone.length - 1}/${tone.length}` },
+    body: tone,
+  }));
+  await page.setContent(html);
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('button', { name: /Play Neon Arcade Runner/ }).click();
+  await expect(frame.getByRole('button', { name: /Pause Neon Arcade Runner/ })).toBeVisible();
 });
 
 test('a malformed smol_token gets 200, private no-store, and a deletion Set-Cookie', async ({ request }) => {

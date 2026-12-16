@@ -1,6 +1,17 @@
-import type { MixtapeSmolData, MixtapeSummary } from '../services/api/mixtapes';
+import type { MixtapeDetail, MixtapeSmolData, MixtapeSummary } from '../services/api/mixtapes';
 
 const SITE_ORIGIN = 'https://smol.xyz';
+
+/** Metadata only. Search results are noindex, but each query still identifies a distinct page. */
+export function canonicalUrl(url: URL): string {
+  const canonical = new URL(SITE_ORIGIN);
+  canonical.pathname = url.pathname.replace(/\/+$/, '') || '/';
+  if (canonical.pathname === '/search') {
+    const query = url.searchParams.get('q');
+    if (query) canonical.searchParams.set('q', query);
+  }
+  return canonical.href;
+}
 
 /**
  * Safely serializes JSON-LD for embedding inside a `<script type="application/ld+json">` tag.
@@ -113,7 +124,15 @@ export interface MixtapeStructuredDataInput {
 export function getPublicMixtapeTracks<T extends Pick<MixtapeSmolData, 'Id' | 'Title' | 'Public'>>(
   tracks: readonly T[]
 ): T[] {
-  return tracks.filter((t) => Boolean(t.Id) && t.Public !== 0);
+  return tracks.filter((t) => t?.Public === 1 && Boolean(t.Id));
+}
+
+/** Keep the full detail available to the player, including for unlisted direct links. */
+export function getMixtapeDiscovery(detail: Pick<MixtapeDetail, 'visibility' | 'tracks'> | null, apiUrl: string) {
+  if (detail?.visibility !== 'public') return null;
+  const tracks = getPublicMixtapeTracks(detail.tracks);
+  const imageUrl = tracks.length ? `${apiUrl}/image/${encodeURIComponent(tracks[0].Id)}.png` : null;
+  return { tracks, imageUrl };
 }
 
 /**
