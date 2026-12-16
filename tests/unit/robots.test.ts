@@ -7,6 +7,13 @@ import { songSafety } from '../../src/utils/songSafety.ts';
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'));
 
+test('personal pages and search opt out of indexing through Layout', () => {
+  for (const page of ['account', 'created', 'liked', 'search']) {
+    const source = readFileSync(new URL(`../../src/pages/${page}.astro`, import.meta.url), 'utf8');
+    assert.match(source, /<Layout\b[^>]*\snoindex(?=\s|>)/, page);
+  }
+});
+
 test('only smol.xyz is indexable; next/preview/local hosts are noindex, nofollow globally', () => {
   assert.equal(robotsContent({ hostname: 'smol.xyz' }), 'index, follow');
   for (const hostname of ['next.smol.xyz', 'noot.smol.xyz', 'app.smol.xyz', '127.0.0.1', 'localhost']) {

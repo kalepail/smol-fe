@@ -3,6 +3,6 @@ import Layout from '../layouts/Layout.astro';
 import SearchResults from '../components/search/SearchResults.svelte';
 ---
 
-<Layout title="Search">
+<Layout title="Search" noindex>
   <SearchResults client:only="svelte" />
 </Layout>
